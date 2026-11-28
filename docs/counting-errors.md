@@ -87,6 +87,27 @@ beta. When the fitted yield in the counts fit is at or below
 one estimated standard error, `peak.beta_se` is `NaN`. Even above that
 threshold, symmetric beta errors are approximate for weak signals.
 
+#### Future work for one-electron windows
+
+With one electron in the histogram, a positive fitted window yield equals
+its Poisson standard error in exact arithmetic. The rule above therefore
+gives an undefined beta standard error. Floating-point rounding in batched
+multiplication can put `yield_se` slightly below `yield` and produce a
+small finite `beta_se`. Every window in the 300-bin experimental benchmark
+agreed with the baseline on which beta errors were undefined.
+
+To reproduce the boundary case, use a 17 × 17 Float64 histogram with its
+only count at `image[6, 1]`, center `(9, 10)`, and `reg=0.015`. Use a
+Gaussian quadrant basis with `x=0:9`, `k=0.5:2:8.5`, `l=[0, 2, 4]`, and
+`params=[1.5]`. Pass all 17 windows `[(1.25i, 1.25i + 3.2) for i in 0:16]`
+in one call. For the window `(12.5, 15.7)`, the review measured a yield of
+0.010721267916280385 and a batched SE of 0.010721267916280365.
+
+If analyses begin to rely on windows this close to the threshold, use this
+fixture to test a consistent equality rule across batch sizes and in both
+Float32 and Float64. Check that windows clearly above the threshold retain
+their finite beta errors.
+
 ### Yield-preserving spectrum and betas on a uniform energy grid
 
 Give each bin its own window in one call. The example extracts the binned
