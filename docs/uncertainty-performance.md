@@ -102,12 +102,31 @@ response multiplication, and shot accumulation combined. Windows reported
 67,527 system pages out during the baseline and zero during the projection
 run. The timings reflect one serial pair under those system conditions.
 
+The PR review repeated the 300-window comparison on the same inputs. All
+runs cached the bootstrap multiplicities and used fresh Julia processes
+with eight OpenBLAS threads. Both projection modes read U in one pass.
+
+| Shot path | Review wall (s) | Warm repeat wall (s) | Peak RAM (GiB) |
+| --- | ---: | ---: | ---: |
+| Cached folded events, resident U | 51.66 | — | 3.92 |
+| Per-shot projection, resident U | 44.88 | 25.98 | 3.83–3.85 |
+| Per-shot projection, chunked U | 28.44 | 29.19 | 0.68–0.70 |
+
+File-cache conditions varied across runs. Windows recorded 2,146
+system-wide pages out during the warm chunked run and zero during the
+other review runs. For this workload, use `project_shots=true`,
+`resident_u=false`, `reuse_shot_work=true`, and `window_batch=8` to
+keep peak RAM below 0.71 GiB on the benchmark machine.
+
 The maximum absolute differences were 4.37e-11 for 300,000 paired yield
 draws, 8.53e-9 for paired beta draws, and 5.09e-11 for adjacent-window
 yield contrasts using the same draw index. Valid replicate counts and
 undefined masks matched exactly. Window estimates, standard errors,
 percentile endpoints, and paired draws passed the per-element tolerance
-in the numerical agreement section.
+in the numerical agreement section for both projection modes. Independent
+image refits for the pooled data and the first bootstrap draw also agreed
+across all 300 windows, with maximum absolute differences of 1.17e-10
+in yield and 1.53e-13 in beta.
 
 ## Poisson count propagation
 
