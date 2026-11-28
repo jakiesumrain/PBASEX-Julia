@@ -48,8 +48,7 @@ On the dense grid, the cache spent 1.59 seconds reading and folding events
 once and 6.71 seconds accumulating them across batches. Preparing the
 draws took 0.03 seconds and applying them took 3.13 seconds. The savings
 came from checkpoint work. The measured bootstrap stage was slightly
-slower with cached draws. Per-shot projection into basis coordinates is
-a separate follow-up experiment.
+slower with cached draws.
 
 The chunked-U cache run was a later measurement with other Julia activity
 and more system paging than the warm chunked baseline. It spent 12.04
@@ -80,6 +79,35 @@ file-backed memory. The run's peak RAM comes from the Julia process.
 | 8 | Short | Resident | 4,460 | 108 | 1,084 | 0 | 0 |
 | 8 | Cached shot work | Resident | 4,054 | 98 | 645 | 0 | 0 |
 | 8 | Automatic | Chunked | 6,858 | 13,017 | 123,446 | 2 | 512 |
+
+### Per-shot projection
+
+The follow-up benchmark used the same checkpoint, basis, 300 windows and
+bootstrap settings. Both calls set `resident_u=true` and
+`reuse_shot_work=true`. The baseline used commit `641e865`. The second
+call enabled `project_shots=true`. Both ran serially in fresh Julia
+processes with eight OpenBLAS threads. Peak RAM is the process's Windows
+peak working set.
+
+| Shot path | Wall (s) | Peak RAM (GiB) |
+| --- | ---: | ---: |
+| Cached folded events and window detector responses | 82.84 | 3.90 |
+| Project each shot once | 55.07 | 3.84 |
+
+Projection setup took 32.89 s, including the checkpoint scan, sparse
+histogram assembly, U read, and projection. Applying the window
+coordinates to the projected shots took 3.15 s across all batches.
+The baseline spent 63.13 s on the U read, checkpoint preparation, detector
+response multiplication, and shot accumulation combined. Windows reported
+67,527 system pages out during the baseline and zero during the projection
+run. The timings reflect one serial pair under those system conditions.
+
+The maximum absolute differences were 4.37e-11 for 300,000 paired yield
+draws, 8.53e-9 for paired beta draws, and 5.09e-11 for adjacent-window
+yield contrasts using the same draw index. Valid replicate counts and
+undefined masks matched exactly. Window estimates, standard errors,
+percentile endpoints, and paired draws passed the per-element tolerance
+in the numerical agreement section.
 
 ## Poisson count propagation
 

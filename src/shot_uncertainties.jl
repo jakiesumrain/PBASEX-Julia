@@ -3,6 +3,7 @@ module ShotUncertainties
 using HDF5
 using LinearAlgebra: mul!
 using Random: AbstractRNG, default_rng, Xoshiro
+using SparseArrays: sparse
 using Statistics: std, quantile
 using ..Inversion: inverse_filter, validate_angular_orders
 using ..CountingErrors: window_integrals
@@ -118,6 +119,27 @@ function folded_events(file, layout, ids, shot_index, weights, lookup, fraction,
     return by_shot
 end
 
+function project_shot_coordinates(U, columns, file, layout, ids, shot_index, weights, lookup, fraction, chunk)
+    rows, shots, scales = Int[], Int[], Float64[]
+    scan_folded_events(file, layout, shot_index, weights, lookup, fraction, chunk) do shot, row, scale
+        iszero(scale) && return
+        push!(rows, row)
+        push!(shots, shot)
+        push!(scales, scale)
+    end
+    # Repeated events at the same folded pixel add within a shot. Empty
+    # shots retain zero rows in the projected matrix and stay in the roster.
+    by_shot = transpose(sparse(rows, shots, scales, size(U, 1), length(ids)))
+    rank = size(U, 2)
+    columns >= rank && return by_shot * read(U)
+    projected = Matrix{promote_type(Float64, eltype(U))}(undef, length(ids), rank)
+    for start in 1:columns:rank
+        cols = start:min(rank, start + columns - 1)
+        mul!(view(projected, :, cols), by_shot, U[:, cols])
+    end
+    return projected
+end
+
 function shot_totals(events, responses)
     totals = Matrix{Float64}(undef, size(responses,2), length(events))
     # Read one detector response column at a time. Each shot retains its event order.
@@ -219,6 +241,10 @@ event checkpoint with a whole-shot bootstrap.
   `reuse_shot_work=true` folds events once and caches bootstrap draws.
   Set either to `false` to stream that input's work. The default of `nothing`
   selects each option automatically for multiple batches when memory permits.
+- `project_shots=true` folds the checkpoint into sparse shot histograms and
+  projects each shot into the existing basis once. This keeps one value per
+  shot and singular vector across window batches. When enabled,
+  `reuse_shot_work` controls caching the bootstrap multiplicities.
 - `memory_budget_bytes` overrides the automatic budget of two-thirds of
   available memory, measured after input setup. It guides automatic choices
   using estimates for batch buffers and caches. Explicit Boolean choices
@@ -236,7 +262,7 @@ function pbasex_shots(checkpoint; basis, windows, geometry=nothing, center=nothi
         rng::AbstractRNG=default_rng(), keep_replicates=false, replicate_sink=nothing, window_batch::Int=1,
         basis_chunk_bytes::Int=64*1024^2, event_chunk::Int=65536,
         resident_u::Union{Bool,Nothing}=nothing, reuse_shot_work::Union{Bool,Nothing}=nothing,
-        memory_budget_bytes::Union{Int,Nothing}=nothing)
+        memory_budget_bytes::Union{Int,Nothing}=nothing, project_shots::Bool=false)
     isfinite(alpha) && alpha > 0 && isfinite(reg) && reg >= 0 || throw(ArgumentError("Invalid alpha or reg"))
     replicates >= 2 && 0 < confidence < 1 && min(block_length,window_batch,basis_chunk_bytes,event_chunk)>0 ||
         throw(ArgumentError("Invalid bootstrap or chunk settings"))
@@ -313,20 +339,29 @@ function pbasex_shots(checkpoint; basis, windows, geometry=nothing, center=nothi
                 batch_terms = Int128(window_batch) * nl
                 # Allow two batches of work in memory and estimate vector capacity
                 # for the event cache from the full, unfiltered event count.
-                work = 16 * batch_terms * (Int128(pixels) + length(S) + shots + replicates) +
+                response_rows = project_shots ? 0 : pixels
+                work = 16 * batch_terms * (Int128(response_rows) + length(S) + shots + replicates) +
                        32 * Int128(min(event_count, event_chunk))
+                cache = 8 * Int128(shots) * replicates
+                if project_shots
+                    work += 96 * Int128(event_count) + 8 * Int128(shots) * length(S)
+                else
+                    cache += 32 * Int128(event_count) + 128 * Int128(shots)
+                end
                 if keep_replicates
                     work += 8 * Int128(replicates) * nl * length(limits)
                 end
-                cache = 32 * Int128(event_count) + Int128(shots) * (128 + 8 * Int128(replicates))
                 budget = isnothing(memory_budget_bytes) ? 2 * Int128(Sys.free_memory()) ÷ 3 : memory_budget_bytes
                 shot_memory_modes(resident_u, reuse_shot_work, budget, work, column_bytes * length(S),
                                   2 * column_bytes * min(columns, length(S)), cache)
             else
                 something(resident_u, false), something(reuse_shot_work, false)
             end
-            resident = load_u ? read(U) : nothing
-            events = cache_shots ? folded_events(file,layout,ids,index,weights,lookup,fraction,event_chunk) : nothing
+            resident = load_u && !project_shots ? read(U) : nothing
+            projected = project_shots ? project_shot_coordinates(U,load_u ? length(S) : columns,
+                file,layout,ids,index,weights,lookup,fraction,event_chunk) : nothing
+            events = cache_shots && !project_shots ?
+                folded_events(file,layout,ids,index,weights,lookup,fraction,event_chunk) : nothing
             draws = cache_shots ? bootstrap_draws(length(ids),runs,block_length,replicates,seed) : nothing
             summaries = NamedTuple[]
             for first_window in 1:window_batch:length(limits)
@@ -340,18 +375,22 @@ function pbasex_shots(checkpoint; basis, windows, geometry=nothing, center=nothi
                         coordinates[:,(i-1)*nl+j] .= h .* (view(V,rows,:)'*q)
                     end
                 end
-                responses = zeros(pixels,size(coordinates,2))
-                if isnothing(resident)
-                    for start in 1:columns:length(S)
-                        cols = start:min(length(S),start+columns-1)
-                        mul!(responses,U[:,cols],view(coordinates,cols,:),1.0,1.0)
+                totals = if isnothing(projected)
+                    responses = zeros(pixels,size(coordinates,2))
+                    if isnothing(resident)
+                        for start in 1:columns:length(S)
+                            cols = start:min(length(S),start+columns-1)
+                            mul!(responses,U[:,cols],view(coordinates,cols,:),1.0,1.0)
+                        end
+                    else
+                        mul!(responses,resident,coordinates)
                     end
+                    isnothing(events) ?
+                        shot_totals(file,layout,ids,index,weights,lookup,fraction,responses,event_chunk) :
+                        shot_totals(events,responses)
                 else
-                    mul!(responses,resident,coordinates)
+                    transpose(coordinates) * transpose(projected)
                 end
-                totals = isnothing(events) ?
-                    shot_totals(file,layout,ids,index,weights,lookup,fraction,responses,event_chunk) :
-                    shot_totals(events,responses)
                 samples = isnothing(draws) ?
                     resample_totals(totals,runs,block_length,replicates,seed) : totals * draws
                 pooled = vec(sum(totals;dims=2))

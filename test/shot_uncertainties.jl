@@ -136,6 +136,17 @@ end
                     @test loaded.valid_replicates == streamed.valid_replicates
                 end
             end
+            for load_basis in (false, true)
+                projected = pbasex_shots(path; settings..., rng=Xoshiro(99), event_chunk=57,
+                                         window_batch=2, basis_chunk_bytes=512, resident_u=load_basis,
+                                         reuse_shot_work=load_basis, project_shots=true)
+                for (reference, actual) in zip(result.windows, projected.windows)
+                    @test actual.yield ≈ reference.yield
+                    @test actual.replicates.yield ≈ reference.replicates.yield
+                    @test all(isapprox.(actual.replicates.betas, reference.replicates.betas; nans=true))
+                    @test actual.valid_replicates == reference.valid_replicates
+                end
+            end
             @test result.shots == 16
             legacy = pbasex_shots(path; settings..., rotation=nothing, quarter_turns=1,
                                   rng=Xoshiro(99), event_chunk=57, window_batch=2, basis_chunk_bytes=512,
