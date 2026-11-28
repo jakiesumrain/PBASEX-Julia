@@ -74,6 +74,9 @@ peak.betas, peak.beta_se       # One value and standard error per order
 ```
 
 Both `pbasex_counts` and `pbasex_shots` accept `windows` and return these fields in input order. Existing counts analyses can still use `peak_windows` and `analysis.peaks`.
+Pass `native_errors=false` to `pbasex_counts` when only the window uncertainties
+are needed. The native fit remains available in `analysis.result`, and
+`analysis.spectrum_se` and `analysis.beta_se` are `nothing`.
 
 For raw electron counts, `peak.yield` is the fitted number of detected
 electrons in the interval. A beta describes their combined anisotropy.
@@ -83,6 +86,27 @@ interpretation as an electron yield. The shot fit returns `NaN` for that
 beta. When the fitted yield in the counts fit is at or below
 one estimated standard error, `peak.beta_se` is `NaN`. Even above that
 threshold, symmetric beta errors are approximate for weak signals.
+
+#### Future work for one-electron windows
+
+With one electron in the histogram, a positive fitted window yield equals
+its Poisson standard error in exact arithmetic. The rule above therefore
+gives an undefined beta standard error. Floating-point rounding in batched
+multiplication can put `yield_se` slightly below `yield` and produce a
+small finite `beta_se`. Every window in the 300-bin experimental benchmark
+agreed with the baseline on which beta errors were undefined.
+
+To reproduce the boundary case, use a 17 × 17 Float64 histogram with its
+only count at `image[6, 1]`, center `(9, 10)`, and `reg=0.015`. Use a
+Gaussian quadrant basis with `x=0:9`, `k=0.5:2:8.5`, `l=[0, 2, 4]`, and
+`params=[1.5]`. Pass all 17 windows `[(1.25i, 1.25i + 3.2) for i in 0:16]`
+in one call. For the window `(12.5, 15.7)`, the review measured a yield of
+0.010721267916280385 and a batched SE of 0.010721267916280365.
+
+If analyses begin to rely on windows this close to the threshold, use this
+fixture to test a consistent equality rule across batch sizes and in both
+Float32 and Float64. Check that windows clearly above the threshold retain
+their finite beta errors.
 
 ### Yield-preserving spectrum and betas on a uniform energy grid
 
@@ -188,12 +212,14 @@ All windows share draws. With `keep_replicates=true`, each window provides
 support arbitrary paired contrasts. To stream draws to a file instead,
 pass a callback `replicate_sink=(window_index, draws) -> ...`.
 
-The defaults process one window at a time, up to 65,536 events per read,
-and approximately 64 MiB of singular-vector columns per read (at least
-one column). For a batch of $m$ window/order combinations, the response
+The default batch holds one window. When streaming, reads default to
+65,536 events and approximately 64 MiB of singular-vector columns (at
+least one column). For a batch of $m$ window/order combinations, the response
 and shot tables together use about $8m(P+S)$ bytes for $P$ folded pixels
 and $S$ shots, in addition to read buffers, bootstrap samples and runtime
 overhead. Increase `window_batch` to trade memory for fewer file passes.
+For multiple batches, the shot estimator uses available memory to decide
+whether to keep the singular vectors, folded events, and bootstrap draws in RAM.
 
 ## 1. From detector counts to basis coefficients
 
