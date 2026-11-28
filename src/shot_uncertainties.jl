@@ -164,6 +164,14 @@ function bootstrap_draws(shots, runs, block, draws, seed)
     return multiplicities
 end
 
+function shot_memory_modes(resident_u, reuse_shot_work, budget, work, full_basis, basis_chunk, cache)
+    available = budget - work
+    # An explicit cache request takes precedence over automatic residency.
+    resident = something(resident_u, full_basis <= available - (reuse_shot_work === true ? cache : 0))
+    available -= resident ? full_basis : basis_chunk
+    return resident, something(reuse_shot_work, cache <= available)
+end
+
 function window_summary(window, pooled, samples, confidence, keep)
     yield_samples = samples[1,:]
     valid = yield_samples .> 0
@@ -194,7 +202,7 @@ end
     pbasex_shots(checkpoint; basis, windows, center=nothing, rotation=0, options...)
 
 Estimate integrated electron yields and anisotropies from a schema-1 corrected
-event checkpoint with a whole-shot bootstrap. Streams events from disk.
+event checkpoint with a whole-shot bootstrap.
 
 # Arguments
 - `basis` is an existing HDF5 basis. Its geometry selects the folding convention.
@@ -207,11 +215,14 @@ event checkpoint with a whole-shot bootstrap. Streams events from disk.
   consecutive runs. Set `block_length` for within-run moving-block resampling.
 - `replicates`, `confidence`, and `rng` control bootstrap inference.
 - `window_batch`, `basis_chunk_bytes`, and `event_chunk` bound read/work batches.
-- Set `resident_u=true` to read the complete left singular-vector matrix once
-  and reuse it across window batches. The default streams blocks of this matrix.
-- Set `reuse_shot_work=true` to scan and fold the checkpoint once and cache
-  bootstrap draws across batches. This keeps folded events and a Float64
-  matrix with one entry per shot per replicate in RAM.
+- `resident_u=true` reads the complete left singular-vector matrix once.
+  `reuse_shot_work=true` folds events once and caches bootstrap draws.
+  Set either to `false` to stream that input's work. The default of `nothing`
+  selects each option automatically for multiple batches when memory permits.
+- `memory_budget_bytes` overrides the automatic budget of two-thirds of
+  available memory, measured after input setup. It guides automatic choices
+  using estimates for batch buffers and caches. Explicit Boolean choices
+  take precedence.
 - Optional `replicate_sink(index, draws)` consumes one window's aligned draws
   at a time, for example to write them to disk.
 
@@ -223,11 +234,14 @@ function pbasex_shots(checkpoint; basis, windows, geometry=nothing, center=nothi
         alpha=1.0, reg=0.0, quadrant_filter=[1,1,1,1], shot_weights=nothing,
         run_ids=nothing, block_length::Int=1, replicates::Int=1000, confidence=0.95,
         rng::AbstractRNG=default_rng(), keep_replicates=false, replicate_sink=nothing, window_batch::Int=1,
-        basis_chunk_bytes::Int=64*1024^2, event_chunk::Int=65536, resident_u::Bool=false,
-        reuse_shot_work::Bool=false)
+        basis_chunk_bytes::Int=64*1024^2, event_chunk::Int=65536,
+        resident_u::Union{Bool,Nothing}=nothing, reuse_shot_work::Union{Bool,Nothing}=nothing,
+        memory_budget_bytes::Union{Int,Nothing}=nothing)
     isfinite(alpha) && alpha > 0 && isfinite(reg) && reg >= 0 || throw(ArgumentError("Invalid alpha or reg"))
     replicates >= 2 && 0 < confidence < 1 && min(block_length,window_batch,basis_chunk_bytes,event_chunk)>0 ||
         throw(ArgumentError("Invalid bootstrap or chunk settings"))
+    isnothing(memory_budget_bytes) || memory_budget_bytes >= 0 ||
+        throw(ArgumentError("memory_budget_bytes must be nonnegative"))
     filter = collect(Int,quadrant_filter)
     length(filter)==4 && all(in((0,1)),filter) && sum(filter)>0 || throw(ArgumentError("Invalid quadrant filter"))
     limits = collect(windows)
@@ -288,9 +302,32 @@ function pbasex_shots(checkpoint; basis, windows, geometry=nothing, center=nothi
             h = inverse_filter(S,reg,pixels,nk*nl)
             # Julia pixel rows are contiguous in native and CPBASEX files.
             columns = max(1,basis_chunk_bytes ÷ (8*pixels))
-            resident = resident_u ? read(U) : nothing
-            events = reuse_shot_work ? folded_events(file,layout,ids,index,weights,lookup,fraction,event_chunk) : nothing
-            draws = reuse_shot_work ? bootstrap_draws(length(ids),runs,block_length,replicates,seed) : nothing
+            load_u, cache_shots = if length(limits) > window_batch &&
+                                      (isnothing(resident_u) || isnothing(reuse_shot_work))
+                # Use wide arithmetic for estimates before any optional allocation.
+                event_ids = file["events/shot_id"]
+                event_count = length(event_ids)
+                close(event_ids)
+                shots = length(ids)
+                column_bytes = Int128(pixels) * sizeof(eltype(U))
+                batch_terms = Int128(window_batch) * nl
+                # Allow two batches of work in memory and estimate vector capacity
+                # for the event cache from the full, unfiltered event count.
+                work = 16 * batch_terms * (Int128(pixels) + length(S) + shots + replicates) +
+                       32 * Int128(min(event_count, event_chunk))
+                if keep_replicates
+                    work += 8 * Int128(replicates) * nl * length(limits)
+                end
+                cache = 32 * Int128(event_count) + Int128(shots) * (128 + 8 * Int128(replicates))
+                budget = isnothing(memory_budget_bytes) ? 2 * Int128(Sys.free_memory()) ÷ 3 : memory_budget_bytes
+                shot_memory_modes(resident_u, reuse_shot_work, budget, work, column_bytes * length(S),
+                                  2 * column_bytes * min(columns, length(S)), cache)
+            else
+                something(resident_u, false), something(reuse_shot_work, false)
+            end
+            resident = load_u ? read(U) : nothing
+            events = cache_shots ? folded_events(file,layout,ids,index,weights,lookup,fraction,event_chunk) : nothing
+            draws = cache_shots ? bootstrap_draws(length(ids),runs,block_length,replicates,seed) : nothing
             summaries = NamedTuple[]
             for first_window in 1:window_batch:length(limits)
                 batch = limits[first_window:min(end,first_window+window_batch-1)]

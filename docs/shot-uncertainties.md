@@ -222,9 +222,14 @@ the [checkpoint schema and memory controls](counting-errors.md#shot-resolved-unc
 | `run_ids`, `block_length` | With no run IDs the roster is one run. A change of ID starts a new run. The default block length of 1 draws individual shots. Use a longer block for serial correlation and retain the acquisition order. |
 | `shot_weights` | Optional fixed nonnegative multipliers, one per roster entry; default 1 each. With nonunit multipliers the yield and spectrum are on the chosen normalization scale. |
 | `window_batch`, `event_chunk`, `basis_chunk_bytes` | Defaults are 1 window per batch, 65,536 events per read and 64 MiB targeted per read of singular-vector columns. Increase the first setting to reduce repeated reads if memory permits. |
-| `resident_u` | Set to `true` to keep the left singular vectors in RAM across batches. Allow memory for the complete matrix plus the batch work buffers. Events still stream from the checkpoint. The default reads blocks of the matrix. |
-| `reuse_shot_work` | Set to `true` to bin and fold the checkpoint events once and reuse the same bootstrap multiplicities in every batch. This stores the folded events and a Float64 shot-by-replicate matrix. The default streams events and regenerates the same draws in each batch. |
+| `resident_u` | `true` reads the left singular-vector matrix once into RAM. `false` reads it in blocks. The default of `nothing` selects residency automatically for multiple batches when it fits the memory budget. |
+| `reuse_shot_work` | `true` folds the events once and stores them and a Float64 shot-by-replicate matrix. `false` scans the checkpoint and regenerates the same draws in each batch. The default of `nothing` uses the cache for multiple batches when it fits the memory budget. |
+| `memory_budget_bytes` | Overrides the automatic budget, which is two-thirds of the memory reported available by Julia after input setup. The budget guides estimated batch buffer and cache allocations. Use a lower budget for concurrent runs or an externally imposed limit. Explicit Boolean choices take precedence. |
 | `keep_replicates`, `replicate_sink` | By default the return value holds summaries. Set `keep_replicates=true` to retain draws, or pass a function `(window_index, draws) -> ...` to consume them window by window. |
+
+In automatic mode a single window batch streams the basis and checkpoint.
+For multiple batches, the planner considers resident U first and can still
+reuse shot work with chunked U when the full matrix exceeds the budget.
 
 The return value records `shots` (number of acquired shots), `geometry`,
 `legendre_orders`, `bootstrap_replicates`, `block_length`, `confidence`

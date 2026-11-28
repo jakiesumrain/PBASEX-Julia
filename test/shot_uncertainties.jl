@@ -1,6 +1,19 @@
 using Random: Xoshiro
 using Statistics: std, mean
 
+@testset "Shot memory policy" begin
+    choose(resident, cache, budget) =
+        PBASEX.ShotUncertainties.shot_memory_modes(resident, cache, budget, 10, 70, 20, 15)
+    @test choose(nothing, nothing, 95) == (true, true)
+    @test choose(nothing, nothing, 80) == (true, false)
+    @test choose(nothing, nothing, 45) == (false, true)
+    @test choose(nothing, nothing, 44) == (false, false)
+    @test choose(nothing, true, 80) == (false, true)
+    @test choose(true, nothing, 0) == (true, false)
+    @test choose(false, nothing, 95) == (false, true)
+    @test choose(nothing, false, 95) == (true, false)
+end
+
 @testset "Detector rotation in degrees" begin
     pixels = reshape(1:24, 4, 6)
     center = (5, 2)
@@ -108,10 +121,15 @@ end
                         reg=options.reg,shot_weights=weights,keep_replicates=true,replicates=12,
                         block_length=2,run_ids=repeat([1,2];inner=8))
             result = pbasex_shots(path;settings...,rng=Xoshiro(99),event_chunk=57,
-                                  window_batch=2,basis_chunk_bytes=512)
+                                  window_batch=2,basis_chunk_bytes=512,memory_budget_bytes=0)
+            automatic = pbasex_shots(path;settings...,rng=Xoshiro(99),event_chunk=57,
+                                     window_batch=2,basis_chunk_bytes=512,memory_budget_bytes=typemax(Int))
             for reuse_shot_work in (false, true)
                 resident = pbasex_shots(path;settings...,rng=Xoshiro(99),event_chunk=57,
                                         window_batch=2,resident_u=true,reuse_shot_work)
+                if reuse_shot_work
+                    @test isequal(automatic, resident)
+                end
                 for (streamed, loaded) in zip(result.windows, resident.windows)
                     @test loaded.replicates.yield ≈ streamed.replicates.yield
                     @test all(isapprox.(loaded.replicates.betas, streamed.replicates.betas; nans=true))
@@ -120,10 +138,12 @@ end
             end
             @test result.shots == 16
             legacy = pbasex_shots(path; settings..., rotation=nothing, quarter_turns=1,
-                                  rng=Xoshiro(99), event_chunk=57, window_batch=2, basis_chunk_bytes=512)
+                                  rng=Xoshiro(99), event_chunk=57, window_batch=2, basis_chunk_bytes=512,
+                                  resident_u=false, reuse_shot_work=false)
             @test legacy.windows[1].yield == result.windows[1].yield
             @test_throws ArgumentError pbasex_shots(path; settings..., quarter_turns=1)
             @test_throws ArgumentError pbasex_shots(path; settings..., rotation=45)
+            @test_throws ArgumentError pbasex_shots(path; settings..., memory_budget_bytes=-1)
             @test_throws ArgumentError pbasex_counts(counts; options..., rotation=45)
             pooled = pbasex_counts(counts; options..., windows, center=(4,5), rotation=90)
             explicit = pbasex_counts(rotl90(counts); options..., windows)

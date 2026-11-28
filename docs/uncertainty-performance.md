@@ -20,10 +20,10 @@ block length 1, and `Xoshiro(42)`. Replicates were retained for comparison.
 
 ## Shot bootstrap
 
-`resident_u=true` reads U once and streams the checkpoint for each batch.
-`reuse_shot_work=true` bins and folds the events once and reuses the same
-bootstrap multiplicities across batches. Both options are independent and
-default to `false`. The cached shot-work benchmark also enables resident U.
+`resident_u=true` reads U once. `reuse_shot_work=true` bins and folds
+the events once and reuses the same bootstrap multiplicities across
+batches. Each option can be set independently. The automatic defaults
+consider both options when the run has multiple batches.
 
 | Grid | Run | U | Wall (s) | Peak RAM (GiB) | U read (s) | U multiply (s) | Coordinate build (s) | Checkpoint and accumulation (s) | Bootstrap (s) |
 | ---: | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -32,9 +32,12 @@ default to `false`. The cached shot-work benchmark also enables resident U.
 | 300 | Warm | Chunked | 285.47 | 0.79 | 58.62 | 109.63 | 1.34 | 100.98 | 2.88 |
 | 300 | Warm | Resident | 118.64 | 3.88 | 1.07 | 25.30 | 1.34 | 73.20 | 2.77 |
 | 300 | Cached shot work | Resident | 59.38 | 3.94 | 5.04 | 25.34 | 1.44 | 8.30 | 3.16 |
+| 300 | Cached shot work | Chunked | 246.43 | 0.92 | 81.14 | 123.66 | 1.51 | 20.13 | 4.07 |
+| 300 | Automatic | Resident | 69.98 | 3.94 | 9.65 | 29.92 | 1.51 | 8.59 | 2.68 |
 | 8 | Short | Chunked | 20.40 | 0.73 | 1.84 | 3.35 | 0.71 | 3.06 | 0.07 |
 | 8 | Short | Resident | 17.86 | 3.89 | 1.34 | 0.97 | 0.73 | 2.18 | 0.07 |
 | 8 | Cached shot work | Resident | 16.84 | 3.91 | 1.05 | 0.59 | 0.70 | 1.39 | 0.12 |
+| 8 | Automatic | Chunked | 25.60 | 0.70 | 3.75 | 5.43 | 0.76 | 3.39 | 0.16 |
 
 Resident U reduced warm wall time by 58% and replaced 38 HDF5 passes
 with one read. Checkpoint work accounted for 62% of the resident run.
@@ -47,6 +50,16 @@ draws took 0.03 seconds and applying them took 3.13 seconds. The savings
 came from checkpoint work. The measured bootstrap stage was slightly
 slower with cached draws. Per-shot projection into basis coordinates is
 a separate follow-up experiment.
+
+The chunked-U cache run was a later measurement with other Julia activity
+and more system paging than the warm chunked baseline. It spent 12.04
+seconds preparing the folded events and 8.09 seconds accumulating them.
+The automatic defaults use this combination when resident U exceeds the
+budget and the cache still fits.
+
+The automatic dense run selected resident U and cached shot work with
+6.38 GiB available at selection. The eight-window run selected chunked U
+and streamed checkpoint work because all windows fit in one batch.
 
 ### Paging
 
@@ -61,9 +74,12 @@ file-backed memory. The run's peak RAM comes from the Julia process.
 | 300 | Warm | Chunked | 7,367 | 1,032 | 6,222 | 22 | 5,530 |
 | 300 | Warm | Resident | 4,440 | 206 | 1,802 | 32 | 7,937 |
 | 300 | Cached shot work | Resident | 4,003 | 10,880 | 199,603 | 0 | 0 |
+| 300 | Cached shot work | Chunked | 1,821 | 75,852 | 1,317,113 | 139 | 35,074 |
+| 300 | Automatic | Resident | 3,188 | 20,444 | 355,770 | 0 | 0 |
 | 8 | Short | Chunked | 7,766 | 26 | 143 | 0 | 0 |
 | 8 | Short | Resident | 4,460 | 108 | 1,084 | 0 | 0 |
 | 8 | Cached shot work | Resident | 4,054 | 98 | 645 | 0 | 0 |
+| 8 | Automatic | Chunked | 6,858 | 13,017 | 123,446 | 2 | 512 |
 
 ## Poisson count propagation
 
@@ -133,6 +149,7 @@ exactly.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Shots, resident U | 9.09e-12 | 2.84e-14 | 1.51e-14 | 7.96e-13 | 2.00e-15 | 1.17e-10 |
 | Shots, resident U and cached shot work | 9.09e-12 | 2.84e-14 | 1.51e-14 | 2.16e-12 | 5.33e-15 | 1.09e-10 |
+| Shots, chunked U and cached shot work | 0 | 0 | 0 | 2.39e-12 | 5.77e-15 | 2.27e-11 |
 | Counts, batched with or without native errors | 0 | 0 | 0 | 1.14e-13 | 4.44e-16 | 8.88e-16 |
 | Counts, both Gram prototypes | 0 | 0 | 0 | 3.07e-12 | 7.77e-15 | 2.59e-14 |
 
@@ -140,11 +157,14 @@ exactly.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Resident U | 1.46e-11 | 2.98e-13 | 4.37e-11 | 3.69e-9 | 5.82e-11 |
 | Resident U and cached shot work | 8.00e-11 | 3.30e-13 | 1.75e-10 | 3.45e-9 | 2.69e-10 |
+| Chunked U and cached shot work | 7.28e-11 | 2.84e-14 | 1.75e-10 | 9.31e-10 | 2.55e-10 |
 
 Every shot window had the same number of valid bootstrap replicates and
 the same invalid fraction. The dense runs matched 10 undefined beta
 standard errors, 20 undefined beta interval endpoints, and 1,325
 undefined paired beta draws. For counts, the native grid matched five
 undefined beta estimates and 270 undefined beta standard errors when
-native errors were requested. The eight-window comparisons also passed.
-All 854 repository tests passed.
+native errors were requested. Both automatic runs passed the same
+comparison. The dense run had the same differences as explicitly enabling
+both optimizations. The eight-window automatic run matched its baseline exactly.
+All 866 repository tests passed.

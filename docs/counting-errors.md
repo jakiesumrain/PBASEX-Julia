@@ -191,12 +191,14 @@ All windows share draws. With `keep_replicates=true`, each window provides
 support arbitrary paired contrasts. To stream draws to a file instead,
 pass a callback `replicate_sink=(window_index, draws) -> ...`.
 
-The defaults process one window at a time, up to 65,536 events per read,
-and approximately 64 MiB of singular-vector columns per read (at least
-one column). For a batch of $m$ window/order combinations, the response
+The default batch holds one window. When streaming, reads default to
+65,536 events and approximately 64 MiB of singular-vector columns (at
+least one column). For a batch of $m$ window/order combinations, the response
 and shot tables together use about $8m(P+S)$ bytes for $P$ folded pixels
 and $S$ shots, in addition to read buffers, bootstrap samples and runtime
 overhead. Increase `window_batch` to trade memory for fewer file passes.
+For multiple batches, the shot estimator uses available memory to decide
+whether to keep the singular vectors, folded events, and bootstrap draws in RAM.
 
 ## 1. From detector counts to basis coefficients
 
