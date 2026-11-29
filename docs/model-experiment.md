@@ -59,6 +59,15 @@ Both machines have the same mean yield per shot. The correlated machine
 produces longer runs of bright or dim shots, so its ten-shot totals vary
 more.
 
+The recorded shots give a mean estimate of $36/10=3.6$ electrons per
+shot, or 36 electrons per ten-shot acquisition. Both model machines
+have a true mean of four electrons per shot, or 40 per acquisition.
+This record happened to contain four bright shots, so its measured
+total fell below the true mean. The ordinary bootstrap is centered at
+36 because each pick draws from that same record. Increasing the
+number of bootstrap draws improves our estimate of the spread without
+adding information about the machine's mean.
+
 The moving-block bootstrap samples consecutive groups. With length three,
 the possible groups are shots 1–3, 2–4, and so on through 8–10. Each
 group stays eligible for repeat selection. A bootstrap acquisition draws
@@ -80,6 +89,15 @@ recorded shots, even the block estimate remains low, and making the
 blocks longer need not improve it. More bootstrap draws trace out the
 distribution implied by the record. More measured shots give us better
 evidence about the machine itself.
+
+For this record, the length-three bootstrap distribution happens to
+have a mean of 40. Overlapping blocks give the middle shots more
+weight than the shots at the ends. That weighting happens to put the
+block distribution at the true mean in this example. The measured
+total remains 36, and the bootstrap estimates its sampling uncertainty.
+For comparison, the correlated machine's true standard deviation of
+11.41 electrons is much larger than the four-electron difference
+between the measured total and the true mean.
 
 [Try the interactive ten-shot experiment](ten-shot-bootstrap.html).
 Save the HTML file and open it in a browser to run the demonstration.

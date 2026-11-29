@@ -76,7 +76,7 @@ of dim and bright shots. The moving-block bootstrap also uses their order.</p>
 <span style="--swatch:#00786c">Moving-block bootstrap</span>
 <span style="--swatch:#172635">True machine</span>
 </div>
-<svg id="chart" viewBox="0 0 760 265" role="img" aria-label="Exact distributions and a histogram of simulated bootstrap totals"></svg>
+<svg id="chart" viewBox="0 0 760 265" role="img" aria-label="Total-yield distributions with markers at the measured total of 36 and the true mean of 40"></svg>
 <table>
 <thead><tr><th scope="col">Ten-shot total</th><th scope="col">Mean</th><th scope="col">Standard deviation</th></tr></thead>
 <tbody id="summary"></tbody>
@@ -195,6 +195,18 @@ function render() {
     }
     mark("text",{x:x(k),y:240,fill:"#4b616a","font-size":12,"text-anchor":"middle"},2*n+4*k);
   }
+  const measured = observed.reduce((sum,shot)=>sum+2+4*shot,0);
+  const [trueMean] = moments(series[0][1]);
+  const markers = [
+    [measured,"Measured total: ","#a25122","end",-8],
+    [trueMean,"True mean: ","#172635","start",8]
+  ];
+  markers.forEach(([total,label,color,anchor,offset])=>{
+    const position=x((total-2*n)/4);
+    mark("line",{x1:position,x2:position,y1:28,y2:220,stroke:color,"stroke-width":1.5,"stroke-dasharray":"5 4"});
+    mark("text",{x:position+offset,y:22,fill:color,"font-size":13,"font-weight":650,"text-anchor":anchor},
+      label+Math.round(total));
+  });
   series.forEach(([,p,color])=>{
     mark("polyline",{points:p.map((v,k)=>x(k)+","+y(v)).join(" "),fill:"none",stroke:color,"stroke-width":2});
     p.forEach((v,k)=>mark("circle",{cx:x(k),cy:y(v),r:3,fill:color}));
