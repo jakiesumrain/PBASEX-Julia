@@ -29,6 +29,10 @@ The independent-Poisson counts method gave about 95% coverage for the
 bright-line angular coefficients on the same acquisitions. Its looser
 yield threshold returned more angular intervals in the weak tail,
 where the ratio remained difficult to constrain.
+For integrated lines in the realistic correlated-shot model, moving
+blocks restored most of the lost coverage in 2,763-shot acquisitions.
+Shared brightness mainly affected absolute yields. Correlated changes
+in doublet composition also affected the ratio of the two line yields.
 
 ## 1. Research questions
 
@@ -713,6 +717,111 @@ Under real shot-to-shot fluctuations that correlate pixels, the
 independent-Poisson model needs a separate check, as illustrated by
 the small-grid results in Section 3.2.
 
+### 4.10 Correlated shots and line-integrated observables
+
+The realistic single-point study was extended to line-window yields,
+$\beta_2$, $\beta_4$, and the ratio of the two $4d$ window yields. We
+used the same centered detector and basis at `reg=0` and `reg=10`.
+Each condition comprised 120 independent acquisitions of either 160
+or 2,763 shots, with 450 expected hits per shot averaged over the
+source model. Each acquisition was analyzed with 500 paired bootstrap
+draws at each tested block length. We used lengths 1, 12, and 32 for
+the short runs and additionally tested 64 and 128 for the long runs.
+
+The windows were fixed before simulating shots. They measure the full
+signal within each interval, including any continuum or overlapping
+line contribution.
+
+| Feature | Window (detector px²) |
+| --- | ---: |
+| $4d_{3/2}$ | 31,200–34,050 |
+| $4d_{5/2}$ | 34,050–37,200 |
+| $5s$ | 92,700–99,500 |
+| $5p$ pair | 105,000–116,000 |
+
+The independent control used constant Poisson rates. In the correlated
+brightness case, a shared factor $\exp(0.75Z_s-0.75^2/2)$ scaled the
+rates of all components. In the correlated composition case, factors
+$\exp(\pm0.55Z_s-0.55^2/2)$ scaled the two $4d$ lines in opposite
+directions, with the other components' rates fixed. In both cases,
+$Z_s$ was a stationary standard-normal AR(1) process with lag-one
+correlation 0.75. The angular profile of each source component was
+fixed. The average source was the same across the three models.
+
+Each hit was sampled from the independently projected image of its
+component. Window angular components were integrated before forming
+$\beta$. The $4d$ yield ratio divided the first window's yield by
+the second's within each bootstrap draw. For a 160-shot checkpoint
+at block length 12, the batched calculation reproduced all 2,000
+public `pbasex_shots()` window draws at each setting for the integrated
+yield, $\beta_2$, and $\beta_4$. The largest absolute yield difference
+was $2.9\times10^{-11}$.
+
+An independent check on the yield standard errors used the known conditional Poisson variance
+and the covariance of the lognormal multipliers. At lag $h$, the
+multiplier covariance for factors with slopes $\sigma_i$ and
+$\sigma_j$ is $\exp(\sigma_i\sigma_j 0.75^h)-1$. We summed its
+contribution with weights $N$ at lag zero and $2(N-h)$ at positive
+lags for an $N$-shot acquisition.
+
+![Coverage versus moving-block length for line yields, angular coefficients, and the 4d yield ratio](realistic-correlated-line-coverage.png)
+
+*Figure 16. Coverage of the mean-image fit for selected line
+observables. Columns compare short and long acquisitions. Rows
+compare independent shots, correlated brightness, and correlated
+composition. Solid lines use `reg=10` and dotted lines use `reg=0`.*
+
+The independent control gave 95–98% coverage for the four
+observables shown with single-shot resampling at `reg=10`. With
+correlated brightness, that resampling gave 61% coverage for the
+$4d_{5/2}$ yield at either acquisition length. With 160 shots, moving
+blocks raised it to 83% at length 12. With 2,763 shots, blocks of
+32–128 gave 92–93% coverage. For the long acquisitions, the
+reported yield standard error went from 42% to 97% of the analytic
+standard deviation when the block length increased from one to 64.
+The shared brightness factor largely canceled in the $4d$ yield
+ratio, whose single-shot bootstrap coverage was 96% in the long
+brightness case.
+
+With correlated composition, the $4d$ yield ratio was sensitive to
+resampling. For the 160-shot acquisitions, coverage of the mean-image
+ratio rose from 58% with single-shot resampling to 87% with 12-shot
+blocks. With 2,763 shots, it rose from 61% to 93% with 32- or 64-shot
+blocks. The reported ratio standard error at length 64 was 100%
+of the empirical run-to-run spread. The two line windows had
+negatively correlated yields in this case. Applying a ratio error
+formula that ignores covariance would give a standard deviation
+of 0.0265 instead of the observed 0.0355. With shared brightness,
+where the yields were positively correlated, the same approximation
+would give 0.0381 instead of 0.00774. These cases show why the ratio
+needs paired draws across both windows.
+
+![Coverage against physical and noiseless targets for each integrated feature, with a comparison of analytic and bootstrap yield uncertainties](realistic-correlated-line-truth.png)
+
+*Figure 17. Upper panels show coverage percentages for all measured
+observables in the long acquisitions at `reg=10`. Lower panels
+compare the RMS reported yield standard errors with their analytic
+values under the two correlation models.*
+
+All line-integrated angular intervals were defined in the tested
+acquisitions. At `reg=10`, the largest noiseless yield bias among
+the four windows was 0.24%, and every integrated $\beta_2$ and
+$\beta_4$ was within 0.0011 of physical truth. The measured $4d$
+yield ratio of the noiseless image was 0.66944 against a physical
+value of 0.66873. These small biases show the benefit of
+integrating over the prescribed windows for this source. In the
+long correlated acquisitions at block length 64, physical coverage
+of the $4d_{5/2}$ $\beta_2$ and $\beta_4$ intervals was 93–96%
+across the two models. This test changed the relative brightness
+of two resolved lines. Correlated changes in their intrinsic
+angular profiles remain a separate case.
+
+The two regularization settings gave similar coverage for the
+integrated observables. Differences of a few percentage points
+should be read in light of the 120 simulated acquisitions per
+condition. The block lengths that performed well here refer to
+the specified stationary process and acquisition length.
+
 ## 5. Conclusions and scope
 
 The pilot supports Poisson propagation under independent Poisson
@@ -738,8 +847,12 @@ while still giving intervals that are too narrow for the spectrum.
 Repeated real acquisitions can check the sampling spread, and an
 independent reference can check bias from the detector and reconstruction.
 
-Full-detector verification with correlated shots, energy or angular
-jitter, and occupancy-dependent loss remains open.
+With 2,763 shots, moving blocks recovered much of the line-yield and
+yield-ratio uncertainty under the realistic correlation models. The
+160-shot acquisitions still showed undercoverage. Correlated changes
+in intrinsic angular profiles, energy jitter, and occupancy-dependent
+loss remain open, as does testing the assumed shot statistics on
+repeated real acquisitions.
 
 Basis tuning for a real experiment is deferred. A later comparison can
 test Gaussian widths of 1.4 and 1.2 pixels against the existing 1.6-pixel
