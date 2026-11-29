@@ -268,6 +268,15 @@ pooled window yield. Autocorrelation is undefined if all shots give the same
 yield. Calculate it within each run when the checkpoint contains multiple
 acquisition runs.
 
+To choose a block length, inspect the autocorrelation of the fitted
+yield for the window you plan to report. Then compare the bootstrap
+standard error across several lengths on the same record. For a ratio
+of two windows, compare standard errors using paired draws because the
+two yields can fluctuate together. Interpreting the result as
+repeat-acquisition uncertainty assumes that the shot distribution and
+its dependence are sufficiently stable across the run.
+[Worked block-length example](model-experiment.md#411-choosing-a-block-length-for-the-november-13-acquisition)
+
 ### A uniform spectrum from either input
 
 Choose `edges` in energy units inside the fitted range. Both calls below

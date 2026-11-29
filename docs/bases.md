@@ -72,6 +72,13 @@ Supply `geometry=:half_plane` to `pbasex` when using this file. A geometry
 mismatch raises an error. Existing MATLAB and Julia files without a
 geometry field use the quadrant layout. [Forward–backward fitting](usage.md#fit-forwardbackward-asymmetry)
 
+The [Gaussian basis-width comparison](model-experiment.md#412-effect-of-gaussian-basis-width-on-the-4d-doublet)
+holds the grid, radial centers, angular orders, and regularization fixed.
+In that model, narrower functions reduced ripples above the strong doublet
+and increased spectrum error in its bright cores. The isolated-line test
+shows how the ripple error depends on the line position relative to the
+radial centers.
+
 ## Use a compact cubic B-spline
 
 Choose `radial_basis=:cubic_bspline` when creating a basis with `pbasex` or
