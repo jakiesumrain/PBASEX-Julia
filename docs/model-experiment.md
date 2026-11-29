@@ -33,6 +33,9 @@ For integrated lines in the realistic correlated-shot model, moving
 blocks restored most of the lost coverage in 2,763-shot acquisitions.
 Shared brightness mainly affected absolute yields. Correlated changes
 in doublet composition also affected the ratio of the two line yields.
+In the November 13 experimental record, using 64-shot blocks increased
+the standard error of the integrated $4d_{5/2}$ yield by a factor of
+2.64 relative to independent-shot resampling.
 
 ## A ten-shot introduction to the bootstrap
 
@@ -173,7 +176,7 @@ $0.09$, $-0.13$, $0.15$, and $0.20$, respectively. In the half-plane case,
 the corresponding $\beta_1$ coefficients are $0.13\sin(r/3)$, $-0.18$,
 $0.25$, and $-0.25$.
 
-![Input spectra and beta₂ for each of the four modeled components and their sum](model-experiment-source.png)
+![Input spectra and beta₂ for each of the four modeled components and their sum](figures/model-experiment-source.png)
 
 *Figure 1. Prescribed source before detector projection. The dark curves
 show the total spectrum and yield-weighted $\beta_2$. Vertical guides mark
@@ -350,7 +353,7 @@ geometry, calibration, and basis choice requires separate evidence.
 
 ### 3.1 Spectrum and angular recovery
 
-![Relative positions of the physical truth, mean-image fit, and recovered spectrum and beta across repeated acquisitions](model-experiment-recovery.png)
+![Relative positions of the physical truth, mean-image fit, and recovered spectrum and beta across repeated acquisitions](figures/model-experiment-recovery.png)
 
 *Figure 2. Recovery in the independent Poisson cases. The dark staircases
 give the physical population truth. Orange diamonds mark the noiseless
@@ -377,7 +380,7 @@ independent quadrant case.
 
 ### 3.2 Coverage of sampling uncertainty
 
-![Pointwise coverage against physical truth and the mean-image fit for Poisson, fluctuating, and correlated acquisitions](model-experiment-coverage.png)
+![Pointwise coverage against physical truth and the mean-image fit for Poisson, fluctuating, and correlated acquisitions](figures/model-experiment-coverage.png)
 
 *Figure 3. Coverage of nominal 95% intervals. Filled markers use the
 mean-image fit, and open markers use physical population truth. Vertical
@@ -403,7 +406,7 @@ from paired draws was 101.3 electrons.
 
 ### 3.3 Serial correlation and block length
 
-![Coverage and standard error calibration as a function of moving-block length](model-experiment-block-coverage.png)
+![Coverage and standard error calibration as a function of moving-block length](figures/model-experiment-block-coverage.png)
 
 *Figure 4. The same 240 correlated acquisitions were reanalyzed at eight
 block lengths. Thin curves correspond to individual interior windows.
@@ -424,7 +427,7 @@ This experiment establishes the behavior for the simulated process and
 
 ### 3.4 Position-dependent detector efficiency
 
-![Paired differences in spectrum and beta when applying the simulated detector loss](model-experiment-detector-loss.png)
+![Paired differences in spectrum and beta when applying the simulated detector loss](figures/model-experiment-detector-loss.png)
 
 *Figure 5. Difference between degraded and ideal fits for paired
 acquisitions. Orange diamonds show differences between the independent
@@ -449,7 +452,7 @@ before adding shot noise.
 
 ### 4.1 Ground truth
 
-![Synthetic spectrum with the identified photoelectron lines, nine Auger features, and the input beta₂ and beta₄](realistic-vmi-ground-truth.png)
+![Synthetic spectrum with the identified photoelectron lines, nine Auger features, and the input beta₂ and beta₄](figures/realistic-vmi-ground-truth.png)
 
 *Figure 6. Prescribed spectrum and angular coefficients. The inset
 expands the weak outer lines. Thin steps in the lower panel show the
@@ -495,7 +498,7 @@ factor.
 
 ### 4.2 Noiseless detector projection
 
-![Expected image on the centered 1023 × 1023 detector, with the signal region enlarged](noiseless-detector-projection.png)
+![Expected image on the centered 1023 × 1023 detector, with the signal region enlarged](figures/noiseless-detector-projection.png)
 
 *Figure 7. Expected detector image for the source in Figure 6. The
 wide view shows the complete detector, and the zoom identifies the
@@ -516,7 +519,7 @@ pixel difference.
 
 ### 4.3 Reconstruction with the existing basis
 
-![Native-grid spectrum and beta coefficients reconstructed from the noiseless detector image](noiseless-reconstruction-native.png)
+![Native-grid spectrum and beta coefficients reconstructed from the noiseless detector image](figures/noiseless-reconstruction-native.png)
 
 *Figure 8. Noiseless inversion at zero regularization. The dots are
 native pBASEX samples and dashed lines show the continuous truth.
@@ -542,7 +545,7 @@ even where the input has none.
 
 ### 4.4 Isolating the source of the ripples
 
-![Spectrum above the 4d doublet and errors from isolated-line inversions of point-sampled and pixel-integrated images](isolated-4d-ringing.png)
+![Spectrum above the 4d doublet and errors from isolated-line inversions of point-sampled and pixel-integrated images](figures/isolated-4d-ringing.png)
 
 *Figure 9. The upper panel shows the two excesses and intervening
 dip in the full reconstruction. The lower panel isolates their
@@ -574,7 +577,7 @@ basis width or center spacing would change that behavior.
 
 ### 4.5 Regularization with the same basis
 
-![Native 4d peaks, weak-tail ripples, beta₂ and beta₄ at four selected regularization values](noiseless-regularization-native.png)
+![Native 4d peaks, weak-tail ripples, beta₂ and beta₄ at four selected regularization values](figures/noiseless-regularization-native.png)
 
 *Figure 10. Selected results from 15 regularization values applied
 to the same basis and noiseless image. The upper-right panel expands
@@ -629,7 +632,7 @@ window yields within $2.8\times10^{-12}$ and the finite $\beta_2$
 and $\beta_4$ draws within $1.7\times10^{-10}$ in maximum absolute
 difference across both settings. The undefined-draw masks agreed.
 
-![One synthetic acquisition's fitted spectrum and beta values with their pointwise 95% bootstrap intervals and known truth](realistic-single-acquisition-bootstrap.png)
+![One synthetic acquisition's fitted spectrum and beta values with their pointwise 95% bootstrap intervals and known truth](figures/realistic-single-acquisition-bootstrap.png)
 
 *Figure 11. First acquisition in seed order, containing 72,046 hits.
 The dashed curve is the physical truth. The colored lines are the two
@@ -649,7 +652,7 @@ measures how often that report covers a reference.
 
 ### 4.7 Recovery and coverage over repeated acquisitions
 
-![The median and central 68% of native spectrum and beta estimates across paired simulated acquisitions](realistic-noisy-native-recovery.png)
+![The median and central 68% of native spectrum and beta estimates across paired simulated acquisitions](figures/realistic-noisy-native-recovery.png)
 
 *Figure 12. Run-to-run recovery. Solid curves are the medians across
 the simulated acquisitions and shading spans their 16th–84th
@@ -666,7 +669,7 @@ to 0.328 hits per px². For this comparison the bright core is the
 set of samples within 31,600–36,700 px² for which the input
 spectrum exceeds 40 in the relative units of Figure 6.
 
-![Pointwise coverage against physical truth and the noiseless fit for reg zero and reg ten](realistic-noisy-native-coverage.png)
+![Pointwise coverage against physical truth and the noiseless fit for reg zero and reg ten](figures/realistic-noisy-native-coverage.png)
 
 *Figure 13. The left column uses physical truth as the target, and
 the right column uses the noiseless fit at the corresponding
@@ -755,7 +758,7 @@ their standard errors, and matching undefined-error masks. The maximum
 absolute differences in standard errors were $2.2\times10^{-14}$ for
 the spectrum and $1.7\times10^{-13}$ for the two angular orders.
 
-![Spectrum and beta estimates from pbasex_counts for the first acquisition with Poisson error bars and physical truth](realistic-counts-single-acquisition.png)
+![Spectrum and beta estimates from pbasex_counts for the first acquisition with Poisson error bars and physical truth](figures/realistic-counts-single-acquisition.png)
 
 *Figure 14. The first acquisition is the same one shown in Figure 11.
 Dashed lines mark the physical truth. An approximate 95% interval was
@@ -763,7 +766,7 @@ formed as the fit plus or minus 1.96 times the reported standard error.
 The package returns the standard error itself. Bottom ticks mark
 undefined angular intervals.*
 
-![Coverage of approximate 95% Poisson intervals against the physical source and the noiseless reconstruction](realistic-counts-native-coverage.png)
+![Coverage of approximate 95% Poisson intervals against the physical source and the noiseless reconstruction](figures/realistic-counts-native-coverage.png)
 
 *Figure 15. Native-grid coverage of the approximate Poisson intervals.
 The two columns use the physical source and the corresponding noiseless
@@ -852,7 +855,7 @@ $\sigma_j$ is $\exp(\sigma_i\sigma_j 0.75^h)-1$. We summed its
 contribution with weights $N$ at lag zero and $2(N-h)$ at positive
 lags for an $N$-shot acquisition.
 
-![Coverage versus moving-block length for line yields, angular coefficients, and the 4d yield ratio](realistic-correlated-line-coverage.png)
+![Coverage versus moving-block length for line yields, angular coefficients, and the 4d yield ratio](figures/realistic-correlated-line-coverage.png)
 
 *Figure 16. Coverage of the mean-image fit for selected line
 observables. Columns compare short and long acquisitions. Rows
@@ -884,7 +887,7 @@ where the yields were positively correlated, the same approximation
 would give 0.0381 instead of 0.00774. These cases show why the ratio
 needs paired draws across both windows.
 
-![Coverage against physical and noiseless targets for each integrated feature, with a comparison of analytic and bootstrap yield uncertainties](realistic-correlated-line-truth.png)
+![Coverage against physical and noiseless targets for each integrated feature, with a comparison of analytic and bootstrap yield uncertainties](figures/realistic-correlated-line-truth.png)
 
 *Figure 17. Upper panels show coverage percentages for all measured
 observables in the long acquisitions at `reg=10`. Lower panels
@@ -909,6 +912,54 @@ integrated observables. Differences of a few percentage points
 should be read in light of the 120 simulated acquisitions per
 condition. The block lengths that performed well here refer to
 the specified stationary process and acquisition length.
+
+### 4.11 Choosing a block length for the November 13 acquisition
+
+For the November 13, 2026 acquisition, we used the 2,763 recorded shots
+in acquisition order. We applied the existing 512-radius Gaussian basis
+with `reg=0`, the one-based center $(477,474)$ before a 90° counterclockwise
+rotation, and the four fixed windows in Section 4.10. For each shot we
+calculated its signed contribution to each fitted window yield. For
+$4d_{5/2}$ this integrates the fitted spectrum from 34,050 to 37,200
+detector px². These are the per-shot values returned by
+[`pbasex_shot_yields`](shot-uncertainties.md#per-shot-fitted-yields-in-acquisition-order).
+
+First we asked whether a bright shot tended to be followed by other
+bright shots. For the $4d_{5/2}$ yield, the autocorrelation was **0.183
+at a separation of one shot** and **0.081 at 24 shots**. This matters for
+a run total because positive covariances between shots add to its variance.
+A pair 24 shots apart spans 25 positions. A 24-shot block is too short
+to include both shots, while a 64-shot block contains 40 such pairs.
+
+![Shot autocorrelations and the effect of block length on standard errors for the November 13 line yields, angular coefficients, and doublet yield ratio](figures/real-20261113-block-diagnostic.png)
+
+*Figure 18. Upper panels show autocorrelation versus shot separation. The
+gray bands give approximate pointwise 95% bounds for independent shots.
+For a ratio $R$, the upper right uses each shot’s numerator contribution
+minus $R$ times its denominator contribution, with $R$ evaluated on the
+pooled data. Lower panels show the bootstrap standard error divided by
+its value for independent-shot resampling. Each draw uses the same shots
+for both parts of each ratio.*
+
+We then varied the block length from 1 to 128 and measured the standard
+error (SE) of the pooled yield using 5,000 moving-block draws per
+length with seed 42. Each draw contained 2,763 shots. The fitted
+$4d_{5/2}$ yield stayed at 228,509 throughout.
+
+| Block length (shots) | 1 | 24 | 32 | 48 | **64** | 96 | 128 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| SE of the integrated $4d_{5/2}$ yield | 2,178 | 4,596 | 4,955 | 5,516 | **5,759** | 5,908 | 5,660 |
+
+**We chose 64 shots for this acquisition** because the yield SE had
+reached a region of modest sensitivity to block length. Across 48–128
+shots, all four estimates were within 4.3% of the 64-shot value.
+At 64, a resampled acquisition still draws 43 full blocks and part of
+a 44th. The paired $4d_{3/2}/4d_{5/2}$ yield ratio was less sensitive.
+Its SE rose from 0.00944 at length 1 to 0.01011 at length 64, about 7%.
+Fluctuations shared by the two lines can partly cancel in their ratio.
+We therefore report 64 as the working length and 48–128 as its sensitivity
+range. Measuring interval coverage for the real experiment would require
+repeated acquisitions with a known reference value.
 
 ## 5. Conclusions and scope
 
