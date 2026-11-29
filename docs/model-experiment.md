@@ -103,7 +103,12 @@ between the measured total and the true mean.
 Save the HTML file and open it in a browser to run the demonstration.
 Switch between the independent and correlated machines, change the block
 length, and draw one acquisition or 1,000. The page overlays the simulated
-totals with the exact distributions.
+totals with the exact distributions. The bars below the plot show the
+2.5th to 97.5th percentiles of the two bootstrap distributions. For this
+record the ordinary interval is [24, 48] electrons, and the three-shot
+block interval is [24, 56] electrons. Both contain the true mean of 40.
+This is one inclusion check. Coverage is the fraction of such checks
+that succeed across independently recorded acquisitions.
 
 ## 1. Research questions
 

@@ -76,9 +76,10 @@ of dim and bright shots. The moving-block bootstrap also uses their order.</p>
 <span style="--swatch:#00786c">Moving-block bootstrap</span>
 <span style="--swatch:#172635">True machine</span>
 </div>
-<svg id="chart" viewBox="0 0 760 265" role="img" aria-label="Total-yield distributions with markers at the measured total of 36 and the true mean of 40"></svg>
+<svg id="chart" viewBox="0 0 760 326" role="img" aria-label="Total-yield distributions, measured total and true mean, and both 95% bootstrap intervals"></svg>
+<p class="note">The orange and teal bars show the 95% percentile intervals. A dark dot on a bar marks the true mean if the interval contains it.</p>
 <table>
-<thead><tr><th scope="col">Ten-shot total</th><th scope="col">Mean</th><th scope="col">Standard deviation</th></tr></thead>
+<thead><tr><th scope="col">Ten-shot total</th><th scope="col">Mean</th><th scope="col">Standard deviation</th><th scope="col">95% bootstrap interval</th><th scope="col">Contains true mean?</th></tr></thead>
 <tbody id="summary"></tbody>
 </table>
 <p id="mc" class="note" aria-live="polite"></p>
@@ -146,6 +147,16 @@ function moments(prob) {
   const sd=Math.sqrt(prob.reduce((a,p,k)=>a+p*(2*n+4*k-mean)**2,0));
   return [mean,sd];
 }
+function percentileInterval(prob) {
+  function quantile(fraction) {
+    let cumulative=0;
+    for (let k=0;k<prob.length;k++) {
+      cumulative+=prob[k];
+      if (cumulative>=fraction) return 2*n+4*k;
+    }
+  }
+  return [quantile(.025),quantile(.975)];
+}
 function sample(count) {
   const length=byId("method").value==="ordinary" ? 1 : Number(byId("length").value);
   let groups=[], bright=0;
@@ -196,7 +207,7 @@ function render() {
     mark("text",{x:x(k),y:240,fill:"#4b616a","font-size":12,"text-anchor":"middle"},2*n+4*k);
   }
   const measured = observed.reduce((sum,shot)=>sum+2+4*shot,0);
-  const [trueMean] = moments(series[0][1]);
+  const trueMean = 4*n; // Both toy machines have a 50% marginal brightness probability.
   const markers = [
     [measured,"Measured total: ","#a25122","end",-8],
     [trueMean,"True mean: ","#172635","start",8]
@@ -211,12 +222,25 @@ function render() {
     mark("polyline",{points:p.map((v,k)=>x(k)+","+y(v)).join(" "),fill:"none",stroke:color,"stroke-width":2});
     p.forEach((v,k)=>mark("circle",{cx:x(k),cy:y(v),r:3,fill:color}));
   });
-  mark("text",{x:382,y:262,fill:"#4b616a","font-size":12,"text-anchor":"middle"},"Total yield in one ten-shot acquisition (electrons)");
+  const intervals=series.slice(1).map(([,prob,color],i)=>{
+    const [lo,hi]=percentileInterval(prob);
+    const contains=lo<=trueMean && trueMean<=hi;
+    const px=total=>x((total-2*n)/4);
+    const yy=262+25*i;
+    mark("line",{x1:px(lo),x2:px(hi),y1:yy,y2:yy,stroke:color,"stroke-width":3});
+    [lo,hi].forEach(total=>mark("line",{x1:px(total),x2:px(total),y1:yy-6,y2:yy+6,stroke:color,"stroke-width":1.8}));
+    if (contains) mark("circle",{cx:px(trueMean),cy:yy,r:4,fill:"#172635"});
+    return {lo,hi,contains};
+  });
+  mark("text",{x:382,y:319,fill:"#4b616a","font-size":12,"text-anchor":"middle"},"Total yield in one ten-shot acquisition (electrons)");
   const body=byId("summary");
   body.replaceChildren();
-  series.forEach(([label,prob])=>{
+  series.forEach(([label,prob],i)=>{
     const row=document.createElement("tr");
-    [label,...moments(prob).map(x=>x.toFixed(2))].forEach((value,i)=>{
+    const interval=intervals[i-1];
+    const bounds=interval ? "["+interval.lo+", "+interval.hi+"]" : "—";
+    const contains=interval ? (interval.contains ? "Yes" : "No") : "—";
+    [label,...moments(prob).map(x=>x.toFixed(2)),bounds,contains].forEach((value,i)=>{
       const cell=document.createElement(i?"td":"th");
       if (!i) cell.setAttribute("scope","row");
       cell.textContent=value;row.append(cell);
