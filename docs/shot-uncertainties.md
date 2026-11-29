@@ -241,6 +241,30 @@ spectrum interval, divide both yield endpoints by the window width.
 `valid_replicates` counts positive-yield draws and `invalid_fraction`
 reports the fraction with undefined beta.
 
+### Per-shot fitted yields in acquisition order
+
+Use `pbasex_shot_yields` to get each shot's contribution to the fitted yield
+without drawing bootstrap samples. Set the same basis, rotation, center,
+calibration, regularization, and shot weights as in the pooled analysis.
+
+```julia
+using PBASEX, Statistics
+
+by_shot = pbasex_shot_yields(checkpoint_path; basis=basis_path,
+                            windows=[(34_050.0, 37_200.0)],
+                            center=(477, 474), rotation=90, reg=0.0)
+y = by_shot.yields[:, 1]
+centered = y .- mean(y)
+acf(k) = sum(centered[1:end-k] .* centered[1+k:end]) / sum(abs2, centered)
+```
+
+Rows match `by_shot.shot_ids` in acquisition order and columns match the
+requested windows. Empty shots contribute zeros and remain in the sequence.
+These are signed contributions to the fitted yield. Their sum gives the
+pooled window yield. Autocorrelation is undefined if all shots give the same
+yield. Calculate it within each run when the checkpoint contains multiple
+acquisition runs.
+
 ### A uniform spectrum from either input
 
 Choose `edges` in energy units inside the fitted range. Both calls below

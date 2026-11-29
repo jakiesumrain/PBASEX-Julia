@@ -220,6 +220,147 @@ function window_summary(window, pooled, samples, confidence, keep)
             invalid_fraction=count(!,valid)/length(valid),replicates)
 end
 
+function shot_analysis_settings(windows, alpha, reg, quadrant_filter, rotation, quarter_turns)
+    isfinite(alpha) && alpha > 0 && isfinite(reg) && reg >= 0 || throw(ArgumentError("Invalid alpha or reg"))
+    filter = collect(Int,quadrant_filter)
+    length(filter)==4 && all(in((0,1)),filter) && sum(filter)>0 || throw(ArgumentError("Invalid quadrant filter"))
+    limits = collect(windows)
+    isempty(limits) && throw(ArgumentError("Supply at least one energy interval"))
+    isnothing(rotation) || isnothing(quarter_turns) ||
+        throw(ArgumentError("Specify only one of rotation and quarter_turns"))
+    turns = isnothing(quarter_turns) ? rotation_turns(something(rotation, 0)) : mod(quarter_turns, 4)
+    return limits, filter, turns
+end
+
+function shot_roster(file, shot_weights, minimum_shots)
+    ids = read(file,"shots/id")
+    ndims(ids)==1 && eltype(ids)<:Integer && length(ids)>=minimum_shots && allunique(ids) ||
+        throw(ArgumentError(minimum_shots == 1 ? "Expected distinct shots in acquisition order" :
+                            "Expected at least two distinct shots in acquisition order"))
+    index = Dict(id=>i for (i,id) in enumerate(ids))
+    weights = isnothing(shot_weights) ? ones(length(ids)) : collect(Float64,shot_weights)
+    length(weights)==length(ids) && all(w -> isfinite(w) && w>=0,weights) ||
+        throw(ArgumentError("Invalid fixed shot weights"))
+    return ids, index, weights
+end
+
+function shot_basis_setup(f, layout, filter, turns, geometry, alpha, reg)
+    basis_geometry = haskey(f,"geometry") ? Symbol(read(f,"geometry")) : :quadrant
+    isnothing(geometry) || geometry === basis_geometry ||
+        throw(ArgumentError("Requested geometry $geometry differs from basis geometry $basis_geometry"))
+    matlab = !haskey(f,"U") && haskey(f,"Up")
+    matlab && basis_geometry !== :quadrant &&
+        throw(ArgumentError("MATLAB basis files require quadrant geometry"))
+    U = f[matlab ? "Up" : "U"]
+    S = vec(Float64.(read(f,"S")))
+    V = Float64.(read(f,"V"))
+    matlab && (V=permutedims(V))
+    x = vec(Float64.(read(f,"x")))
+    axial_coordinates(x,basis_geometry)
+    orders = vec(Int.(read(f,"l")))
+    validate_angular_orders(orders,basis_geometry)
+    frk = Float64.(read(f,"frk"))
+    scale = alpha/layout.resolution^2
+    energy = scale .* x.^2
+    all(>(0),diff(energy)) || throw(ArgumentError("Expected increasing energy grid"))
+    nk = length(f["k"])
+    nl = length(orders)
+    pixels = prod(detector_dimensions(length(x),basis_geometry))
+    size(frk) == (nk,length(x)) && 0 < length(S) <= min(pixels,nk*nl) &&
+        size(U) == (pixels,length(S)) && size(V) == (nk*nl,length(S)) ||
+        throw(ArgumentError("Inconsistent basis dimensions"))
+    radial = frk .* transpose(x ./ (2scale))
+    lookup,fraction,coverage = fold_lookup(layout.shape,layout.center,length(x),basis_geometry,filter)
+    lookup,fraction = rotr90(lookup,turns),rotr90(fraction,turns)
+    saved_mask = haskey(f,"weights") ? read(f,"weights") : nothing
+    isequal(coverage,saved_mask) || throw(ArgumentError("Basis coverage differs from shot geometry"))
+    h = inverse_filter(S,reg,pixels,nk*nl)
+    return (; U, S, V, nk, orders, pixels, radial, energy, lookup, fraction, h, geometry=basis_geometry)
+end
+
+function shot_window_coordinates(fit, windows, order_count)
+    (; V, h, radial, energy, nk) = fit
+    coordinates = zeros(length(h), order_count * length(windows))
+    for (i, window) in enumerate(windows)
+        _, integrals = window_integrals(energy, window)
+        q = radial * integrals
+        for j in 1:order_count
+            rows = (j-1)*nk+1:j*nk
+            coordinates[:, (i-1)*order_count+j] .= h .* (view(V,rows,:)' * q)
+        end
+    end
+    return coordinates
+end
+
+function shot_detector_responses(U, columns, resident, coordinates)
+    responses = zeros(size(U,1), size(coordinates,2))
+    if isnothing(resident)
+        for start in 1:columns:size(U,2)
+            cols = start:min(size(U,2),start+columns-1)
+            mul!(responses,U[:,cols],view(coordinates,cols,:),1.0,1.0)
+        end
+    else
+        mul!(responses,resident,coordinates)
+    end
+    return responses
+end
+
+"""
+    pbasex_shot_yields(checkpoint; basis, windows, options...)
+
+Calculate each recorded shot's fitted isotropic yield in the requested energy
+windows. Use the same basis, center, rotation, calibration, and regularization
+as the pooled analysis. Yields are signed contributions from the linear
+inversion. Summing the shot yields gives the fitted pooled yield.
+
+# Arguments
+- `checkpoint` names a schema-1 shot checkpoint and `basis` names its HDF5 basis.
+- `windows` contains `(low, high)` energy intervals in the units defined by
+  `alpha`. Use the same units and geometry options as for `pbasex_shots`.
+- `shot_weights` optionally scales shot contributions in acquisition order.
+- `window_batch`, `basis_chunk_bytes`, and `event_chunk` control batch sizes.
+  `resident_u=true` reads the full U matrix. `project_shots=true` computes and
+  reuses each shot's basis coordinates across batches.
+
+# Returns
+A named tuple with `shot_ids` in acquisition order, `windows` in input order,
+`geometry`, and a `yields` matrix indexed as `[shot, window]`. Empty shots retain
+zero rows.
+"""
+function pbasex_shot_yields(checkpoint; basis, windows, geometry=nothing, center=nothing,
+        rotation=nothing, quarter_turns::Union{Int,Nothing}=nothing, alpha=1.0, reg=0.0,
+        quadrant_filter=[1,1,1,1], shot_weights=nothing, window_batch::Int=8,
+        basis_chunk_bytes::Int=64*1024^2, event_chunk::Int=65536,
+        resident_u::Bool=false, project_shots::Bool=false)
+    min(window_batch,basis_chunk_bytes,event_chunk)>0 || throw(ArgumentError("Invalid chunk settings"))
+    limits, filter, turns = shot_analysis_settings(windows, alpha, reg, quadrant_filter, rotation, quarter_turns)
+    h5open(checkpoint,"r") do file
+        layout = checkpoint_layout(file,turns,center)
+        ids, index, weights = shot_roster(file, shot_weights, 1)
+        h5open(basis,"r") do f
+            fit = shot_basis_setup(f, layout, filter, turns, geometry, alpha, reg)
+            (; U, pixels, lookup, fraction) = fit
+            columns = max(1,basis_chunk_bytes ÷ (8*pixels))
+            resident = resident_u && !project_shots ? read(U) : nothing
+            projected = project_shots ? project_shot_coordinates(U,resident_u ? size(U,2) : columns,
+                file,layout,ids,index,weights,lookup,fraction,event_chunk) : nothing
+            yields = Matrix{Float64}(undef,length(ids),length(limits))
+            for first in 1:window_batch:length(limits)
+                indices = first:min(length(limits),first+window_batch-1)
+                coordinates = shot_window_coordinates(fit, view(limits,indices), 1)
+                totals = if isnothing(projected)
+                    responses = shot_detector_responses(U, columns, resident, coordinates)
+                    shot_totals(file,layout,ids,index,weights,lookup,fraction,responses,event_chunk)
+                else
+                    transpose(coordinates) * transpose(projected)
+                end
+                yields[:,indices] .= transpose(totals)
+            end
+            return (; shot_ids=ids, windows=Tuple.(limits), yields, geometry=fit.geometry)
+        end
+    end
+end
+
 """
     pbasex_shots(checkpoint; basis, windows, center=nothing, rotation=0, options...)
 
@@ -263,28 +404,15 @@ function pbasex_shots(checkpoint; basis, windows, geometry=nothing, center=nothi
         basis_chunk_bytes::Int=64*1024^2, event_chunk::Int=65536,
         resident_u::Union{Bool,Nothing}=nothing, reuse_shot_work::Union{Bool,Nothing}=nothing,
         memory_budget_bytes::Union{Int,Nothing}=nothing, project_shots::Bool=false)
-    isfinite(alpha) && alpha > 0 && isfinite(reg) && reg >= 0 || throw(ArgumentError("Invalid alpha or reg"))
     replicates >= 2 && 0 < confidence < 1 && min(block_length,window_batch,basis_chunk_bytes,event_chunk)>0 ||
         throw(ArgumentError("Invalid bootstrap or chunk settings"))
     isnothing(memory_budget_bytes) || memory_budget_bytes >= 0 ||
         throw(ArgumentError("memory_budget_bytes must be nonnegative"))
-    filter = collect(Int,quadrant_filter)
-    length(filter)==4 && all(in((0,1)),filter) && sum(filter)>0 || throw(ArgumentError("Invalid quadrant filter"))
-    limits = collect(windows)
-    isempty(limits) && throw(ArgumentError("Supply at least one energy interval"))
-    isnothing(rotation) || isnothing(quarter_turns) ||
-        throw(ArgumentError("Specify only one of rotation and quarter_turns"))
-    turns = isnothing(quarter_turns) ? rotation_turns(something(rotation, 0)) : mod(quarter_turns, 4)
+    limits, filter, turns = shot_analysis_settings(windows, alpha, reg, quadrant_filter, rotation, quarter_turns)
     seed = rand(rng,UInt64)
     h5open(checkpoint,"r") do file
         layout = checkpoint_layout(file,turns,center)
-        ids = read(file,"shots/id")
-        ndims(ids)==1 && eltype(ids)<:Integer && length(ids)>=2 && allunique(ids) ||
-            throw(ArgumentError("Expected at least two distinct shots in acquisition order"))
-        index = Dict(id=>i for (i,id) in enumerate(ids))
-        weights = isnothing(shot_weights) ? ones(length(ids)) : collect(Float64,shot_weights)
-        length(weights)==length(ids) && all(w -> isfinite(w) && w>=0,weights) ||
-            throw(ArgumentError("Invalid fixed shot weights"))
+        ids, index, weights = shot_roster(file, shot_weights, 2)
         starts = [1]
         if !isnothing(run_ids)
             length(run_ids)==length(ids) || throw(ArgumentError("Missing run IDs"))
@@ -296,36 +424,10 @@ function pbasex_shots(checkpoint; basis, windows, geometry=nothing, center=nothi
         any(r -> length(r)>block_length,runs) ||
             throw(ArgumentError("Every run has only one possible block; the bootstrap cannot estimate uncertainty"))
         h5open(basis,"r") do f
-            basis_geometry = haskey(f,"geometry") ? Symbol(read(f,"geometry")) : :quadrant
-            isnothing(geometry) || geometry === basis_geometry ||
-                throw(ArgumentError("Requested geometry $geometry differs from basis geometry $basis_geometry"))
-            matlab = !haskey(f,"U") && haskey(f,"Up")
-            matlab && basis_geometry !== :quadrant &&
-                throw(ArgumentError("MATLAB basis files require quadrant geometry"))
-            U = f[matlab ? "Up" : "U"]
-            S = vec(Float64.(read(f,"S")))
-            V = Float64.(read(f,"V"))
-            matlab && (V=permutedims(V))
-            x = vec(Float64.(read(f,"x")))
-            axial_coordinates(x,basis_geometry)
-            orders = vec(Int.(read(f,"l")))
-            validate_angular_orders(orders,basis_geometry)
-            frk = Float64.(read(f,"frk"))
-            scale = alpha/layout.resolution^2
-            energy = scale .* x.^2
-            all(>(0),diff(energy)) || throw(ArgumentError("Expected increasing energy grid"))
-            nk = length(f["k"])
+            fit = shot_basis_setup(f, layout, filter, turns, geometry, alpha, reg)
+            (; U, S, orders, pixels, lookup, fraction) = fit
+            basis_geometry = fit.geometry
             nl = length(orders)
-            pixels = prod(detector_dimensions(length(x),basis_geometry))
-            size(frk) == (nk,length(x)) && 0 < length(S) <= min(pixels,nk*nl) &&
-                size(U) == (pixels,length(S)) && size(V) == (nk*nl,length(S)) ||
-                throw(ArgumentError("Inconsistent basis dimensions"))
-            radial = frk .* transpose(x ./ (2scale))
-            lookup,fraction,coverage = fold_lookup(layout.shape,layout.center,length(x),basis_geometry,filter)
-            lookup,fraction = rotr90(lookup,turns),rotr90(fraction,turns)
-            saved_mask = haskey(f,"weights") ? read(f,"weights") : nothing
-            isequal(coverage,saved_mask) || throw(ArgumentError("Basis coverage differs from shot geometry"))
-            h = inverse_filter(S,reg,pixels,nk*nl)
             # Julia pixel rows are contiguous in native and CPBASEX files.
             columns = max(1,basis_chunk_bytes ÷ (8*pixels))
             load_u, cache_shots = if length(limits) > window_batch &&
@@ -366,25 +468,9 @@ function pbasex_shots(checkpoint; basis, windows, geometry=nothing, center=nothi
             summaries = NamedTuple[]
             for first_window in 1:window_batch:length(limits)
                 batch = limits[first_window:min(end,first_window+window_batch-1)]
-                coordinates = zeros(length(S),nl*length(batch))
-                for (i,w) in enumerate(batch)
-                    _, integrals = window_integrals(energy,w)
-                    q = radial*integrals
-                    for j in 1:nl
-                        rows = (j-1)*nk+1:j*nk
-                        coordinates[:,(i-1)*nl+j] .= h .* (view(V,rows,:)'*q)
-                    end
-                end
+                coordinates = shot_window_coordinates(fit, batch, nl)
                 totals = if isnothing(projected)
-                    responses = zeros(pixels,size(coordinates,2))
-                    if isnothing(resident)
-                        for start in 1:columns:length(S)
-                            cols = start:min(length(S),start+columns-1)
-                            mul!(responses,U[:,cols],view(coordinates,cols,:),1.0,1.0)
-                        end
-                    else
-                        mul!(responses,resident,coordinates)
-                    end
+                    responses = shot_detector_responses(U, columns, resident, coordinates)
                     isnothing(events) ?
                         shot_totals(file,layout,ids,index,weights,lookup,fraction,responses,event_chunk) :
                         shot_totals(events,responses)

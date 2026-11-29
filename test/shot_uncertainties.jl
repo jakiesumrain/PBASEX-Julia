@@ -117,11 +117,23 @@ end
                 return vec(sum((angular[idx[1:end-1],:] + angular[idx[2:end],:]) .*
                                (diff(fit.E[idx]) ./ 2);dims=1))
             end
-            settings = (; basis,windows,rotation=90,alpha=Float64(resolution)^2,quadrant_filter=options.quadrant_filter,
-                        reg=options.reg,shot_weights=weights,keep_replicates=true,replicates=12,
+            shot_settings = (; basis,windows,rotation=90,alpha=Float64(resolution)^2,
+                             quadrant_filter=options.quadrant_filter,reg=options.reg,shot_weights=weights)
+            settings = (; shot_settings...,keep_replicates=true,replicates=12,
                         block_length=2,run_ids=repeat([1,2];inner=8))
             result = pbasex_shots(path;settings...,rng=Xoshiro(99),event_chunk=57,
                                   window_batch=2,basis_chunk_bytes=512,memory_budget_bytes=0)
+            expected_yields = [first(components(image,w)) for image in images, w in windows]
+            for project_shots in (false,true), resident_u in (false,true)
+                by_shot = pbasex_shot_yields(path;shot_settings..., window_batch=2, event_chunk=57,
+                                             basis_chunk_bytes=512, project_shots, resident_u)
+                @test by_shot.shot_ids == ids
+                @test by_shot.windows == windows
+                @test by_shot.geometry == geometry
+                @test by_shot.yields ≈ expected_yields
+                @test all(iszero, by_shot.yields[end,:])
+                @test vec(sum(by_shot.yields;dims=1)) ≈ getproperty.(result.windows,:yield)
+            end
             automatic = pbasex_shots(path;settings...,rng=Xoshiro(99),event_chunk=57,
                                      window_batch=2,basis_chunk_bytes=512,memory_budget_bytes=typemax(Int))
             for reuse_shot_work in (false, true)
