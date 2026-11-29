@@ -14,6 +14,11 @@ the noiseless fit already differed from the source. With correlated shot
 brightness, 12-shot blocks raised median spectrum coverage from 68% to 83%.
 A separate simulation of spatially varying detector efficiency reduced the
 fitted total yield by 10.9% and shifted the angular anisotropy.
+On a centered 1023 × 1023 detector, the existing basis resolved the
+synthetic 4d doublet and reproduced the weak outer features. Isolated-line
+inversions traced the nearby ripples to the strong 4d line. Regularization
+reduced the ripples and stabilized $\beta_2$ in the weak tail, with a
+small additional loss in peak height.
 
 ## 1. Research questions
 
@@ -242,7 +247,170 @@ efficiency map without confounding that effect with changes in the
 incident electrons. These shifts apply to the specified synthetic
 detector response.
 
-## 4. Conclusions and scope
+## 4. Verification with a realistic synthetic spectrum
+
+The small-grid pilot tested uncertainty coverage under controlled shot
+statistics. The next experiment used a spectrum patterned on the marked
+features of an experimental VMI trace and a full-sized detector. This
+stage used the expected detector image to measure reconstruction errors
+before adding shot noise.
+
+### 4.1 Ground truth
+
+![Synthetic spectrum with the identified photoelectron lines, nine Auger features, and the input beta₂ and beta₄](realistic-vmi-ground-truth.png)
+
+*Figure 6. Prescribed spectrum and angular coefficients. The inset
+expands the weak outer lines. Thin steps in the lower panel show the
+yield-weighted truth on a 400 px² window grid. The inversions below use
+the basis's native grid.*
+
+The model uses the squared detector radius $E$ as its energy coordinate,
+in px². Line centers and relative intensities were chosen to resemble
+the marked features. Each line contributes
+$H\exp[-(E-E_0)^2/(2\sigma_E^2)]$, where $H$ is its peak height in
+relative units. The model includes a continuum
+$1+18\exp(-E/14500)$ with $\beta_2=0.04$ and $\beta_4=0$. The sharp
+origin spike in the reference trace was excluded from the source model.
+The full source is defined on 0–120,000 px². Table values are synthetic
+inputs, with A1–A9 identifying the marked Auger features in increasing
+radius.
+
+| Component | $E_0$ (px²) | $\sigma_E$ (px²) | $H$ | $\beta_2$ | $\beta_4$ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A1 | 11,500 | 410 | 30 | 0.08 | 0.04 |
+| A2 | 14,500 | 400 | 23 | −0.19 | 0.07 |
+| A3 | 19,700 | 460 | 24 | 0.22 | −0.08 |
+| A4 | 22,600 | 560 | 16 | −0.16 | 0.10 |
+| A5 | 27,200 | 510 | 15 | 0.29 | −0.10 |
+| A6 | 30,300 | 440 | 13 | −0.25 | 0.07 |
+| $4d_{3/2}$ | 32,700 | 485 | 143 | 0.83 | 0.09 |
+| $4d_{5/2}$ | 35,400 | 530 | 201 | 0.69 | −0.12 |
+| A7 | 42,000 | 660 | 15 | −0.28 | 0.08 |
+| A8 | 45,100 | 740 | 25 | 0.16 | −0.09 |
+| A9 | 48,000 | 810 | 28 | −0.33 | 0.12 |
+| $5s$ | 96,000 | 920 | 7 | 1.18 | 0.03 |
+| $5p_{1/2}$ | 108,800 | 1,060 | 5.8 | 0.39 | −0.09 |
+| $5p_{3/2}$ | 111,500 | 1,200 | 10 | 0.61 | 0.16 |
+
+The angular coefficients of the combined spectrum are the
+yield-weighted averages of the line and continuum coefficients at
+each energy. All odd orders and all orders above four were set to zero.
+We checked nonnegativity by minimizing
+$1+\beta_2P_2(\mu)+\beta_4P_4(\mu)$ over $\mu=\cos\theta$ for each
+component. The smallest component minimum was 0.42125, so every
+nonnegative mixture of these components also gives a positive angular
+factor.
+
+### 4.2 Noiseless detector projection
+
+![Expected image on the centered 1023 × 1023 detector, with the signal region enlarged](noiseless-detector-projection.png)
+
+*Figure 7. Expected detector image for the source in Figure 6. The
+wide view shows the complete detector, and the zoom identifies the
+bright 4d doublet and faint outer 5p rings. Both views share an asinh
+color scale and are scaled to one million incident electrons in the
+ideal detector model.*
+
+The ideal detector has 1023 × 1023 unit pixels and a one-based
+center at $(512,512)$. The polarization axis is vertical. With
+$E=r^2$, the largest source radius is $\sqrt{120000}=346.4$ pixels,
+inside the nearest detector edge at 511.5 pixels. The mean image
+was computed by independent quadrature along the line of sight and
+across each pixel area. It has the expected reflection symmetry about
+both detector axes. The summed image differed from the integrated
+source by $6.6\times10^{-9}$ in relative yield. Refining the quadrature
+changed the image by $9.5\times10^{-5}$ in relative summed absolute
+pixel difference.
+
+### 4.3 Reconstruction with the existing basis
+
+![Native-grid spectrum and beta coefficients reconstructed from the noiseless detector image](noiseless-reconstruction-native.png)
+
+*Figure 8. Noiseless inversion at zero regularization. The dots are
+native pBASEX samples and dashed lines show the continuous truth.
+The bottom panel shows fitted orders 6, 8, and 10, all set to zero
+in the source. Triangles mark ratios outside the displayed range.*
+
+We inverted Figure 7 with `gaussian_r512_k256_l10_sigma1p6.h5`, using
+quadrant geometry, $\alpha=1$, and `reg=0`. This basis has 256 radial
+centers, a Gaussian width of 1.6 pixels, and even Legendre orders up to
+10. The 512 evaluation points have radii $r=0,1,\ldots,511$ and native
+energy coordinates $E=r^2$. The comparison uses those samples directly.
+
+The $4d_{3/2}$ and $4d_{5/2}$ maxima fell at the same native
+samples as the truth maxima, 32,761 and 35,344 px². Their heights were
+4.9% and 4.0% below the truth at those samples. The $5s$ and
+overlapping $5p$ features were also recovered. In the faint region
+above the doublet, the fitted spectrum oscillated around the input.
+At 38,025 px² the fitted spectrum dipped to 0.12 versus a true 2.31
+in relative units. The small fitted denominator drove $\beta_2$ to
+−11.75, compared with a true value of about +0.04. The spurious fitted
+higher orders show that the inversion can assign angular structure
+even where the input has none.
+
+### 4.4 Isolating the source of the ripples
+
+![Spectrum above the 4d doublet and errors from isolated-line inversions of point-sampled and pixel-integrated images](isolated-4d-ringing.png)
+
+*Figure 9. The upper panel shows the two excesses and intervening
+dip in the full reconstruction. The lower panel isolates their
+contributions by projecting and inverting each 4d line separately
+with the same basis.*
+
+The isolated doublet reproduced almost all of the rise–dip–rise
+pattern. Most of the residual came from the stronger $4d_{5/2}$
+line. The same pattern persisted with point-sampled detector inputs,
+showing that pixel-area integration was unnecessary for the ripples
+to appear. At fixed basis and regularization, the spectrum is linear
+in the image, so the remaining features' contribution to the residual
+was calculated by subtraction.
+
+| Native $E$ (px²) | True spectrum | Full reconstruction | Error from the isolated doublet |
+| ---: | ---: | ---: | ---: |
+| 37,249 | 2.84 | 5.92 | +3.11 |
+| 38,025 | 2.31 | 0.12 | −2.21 |
+| 38,809 | 2.24 | 3.78 | +1.56 |
+
+A narrow source line projects to a ring with a steep outer edge.
+The $4d_{5/2}$ radial width is about 1.4 pixels, comparable to
+the basis Gaussian width of 1.6 pixels. Alternating positive and
+negative contributions in the reconstructed tail are consistent with
+the fit combining overlapping basis functions to represent a sharp
+feature. The test identifies the offending line and the behavior of
+the current inversion. It does not measure how much a different
+basis width or center spacing would change that behavior.
+
+### 4.5 Regularization with the same basis
+
+![Native 4d peaks, weak-tail ripples, beta₂ and beta₄ at four selected regularization values](noiseless-regularization-native.png)
+
+*Figure 10. Selected results from 15 regularization values applied
+to the same basis and noiseless image. The upper-right panel expands
+the weak tail. Triangles mark angular ratios outside the display
+range.*
+
+We varied `reg` from 0 to 30. Values below 0.1 barely changed the
+spectrum ripple. The table reports the root mean square error at
+native samples from 36,864 to 40,401 px² and the relative height
+errors at the two truth peak samples.
+
+| `reg` | Ripple RMS error | $4d_{3/2}$ height error | $4d_{5/2}$ height error | $\beta_2$ at 38,025 px² |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 1.388 | −4.88% | −4.04% | −11.75 |
+| 1 | 1.346 | −4.93% | −4.09% | −5.74 |
+| 10 | 1.020 | −5.34% | −4.56% | −0.01 |
+| 30 | 0.753 | −6.08% | −5.39% | +0.35 |
+
+At `reg=10`, the spectrum ripple error fell by 27% and the worst
+$\beta_2$ spike moved close to the truth. Both peak heights fell by
+about another half percentage point. Weak-tail $\beta_4$ artifacts
+remained. At `reg=30`, the spectrum was smoother, the peak heights
+fell further, and $\beta_2$ overshot the truth at the former dip.
+The noiseless sweep measures the bias and angular stability of the
+tested settings. The choice for a real acquisition also depends on
+how they respond to shot noise.
+
+## 5. Conclusions and scope
 
 The pilot supports Poisson propagation under independent Poisson
 counting and whole-shot resampling for the simulated independent-shot
@@ -253,14 +421,19 @@ also depends on reconstruction and detector response. Under serially
 correlated brightness, moving blocks improved spectrum coverage and
 left substantial undercoverage at the tested acquisition length.
 
-This study used one basis configuration and one small detector grid.
-It does not isolate the contributions of basis resolution, point
-sampling of the projected basis, and regularization to reconstruction
-bias. Verification on the 300-bin grid, energy or angular jitter, and
-occupancy-dependent loss remain open. Basis tuning for a real experiment
-is a separate study. It can use isolated lines injected at several
-energies and sub-bin positions, with separate simulated spectra held
-out to check the chosen settings.
+The full-detector verification establishes a noiseless reference for the
+existing basis. The isolated-line test showed that pixel-area integration
+was unnecessary for the ripples to appear. The regularization sweep
+measured the trade-off between suppressing the ripples and preserving
+peak heights and angular structure. Repeated noisy acquisitions on the
+full detector, energy or angular jitter, and occupancy-dependent loss
+remain open.
+
+Basis tuning for a real experiment is deferred. A later comparison can
+test Gaussian widths of 1.4 and 1.2 pixels against the existing 1.6-pixel
+basis while holding radial centers, angular orders, and regularization
+fixed. Shifting isolated lines relative to the basis centers will test
+whether any improvement depends on where a line falls between centers.
 
 The simulator, plotting code, synthetic checkpoints, and numerical
 outputs are maintained outside the PBASEX-Julia checkout. The report
