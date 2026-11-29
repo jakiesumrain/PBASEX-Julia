@@ -95,8 +95,8 @@ julia --project=. --threads=auto examples/invert_detector_image.jl
   [a spectrum and betas in uniform energy bins](docs/counting-errors.md#yield-preserving-spectrum-and-betas-on-a-uniform-energy-grid).
 - [How shot-resolved pBASEX works](docs/shot-uncertainties.md)
   uses `pbasex_shots` to bootstrap arbitrary energy intervals from corrected event checkpoints.
-- [Synthetic VMI validation experiment](docs/model-experiment.md) describes how
-  to test spectrum and beta recovery against known 3D distributions and shot statistics.
+- [Synthetic VMI validation experiment](docs/model-experiment.md) reports spectrum
+  and beta recovery, uncertainty coverage, and detector-loss tests against a known 3D source.
 
 ## Tests
 
