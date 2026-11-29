@@ -36,6 +36,10 @@ in doublet composition also affected the ratio of the two line yields.
 In the November 13 experimental record, using 64-shot blocks increased
 the standard error of the integrated $4d_{5/2}$ yield by a factor of
 2.64 relative to independent-shot resampling.
+In the realistic model at zero regularization, narrowing the Gaussian
+basis from 1.6 to 1.2 pixels reduced noiseless spectrum error above the
+$4d$ doublet by 59%. With noisy shots it reduced spectrum RMSE there
+by 5% and raised spectrum RMSE at the bright cores by 5%.
 
 ## A ten-shot introduction to the bootstrap
 
@@ -961,6 +965,92 @@ We therefore report 64 as the working length and 48–128 as its sensitivity
 range. Measuring interval coverage for the real experiment would require
 repeated acquisitions with a known reference value.
 
+### 4.12 Effect of Gaussian basis width on the 4d doublet
+
+We compared Gaussian widths of 1.6, 1.4, and 1.2 detector pixels with
+the same 512 radial samples, 256 basis centers spaced 2 pixels apart,
+and even Legendre orders from 0 through 10. All fits used `reg=0`.
+We varied the basis width in three tests on the native grid.
+
+**Noiseless full spectrum.** We fit the same pixel-integrated image
+from Section 4.2. Above the doublet, between 36,864 and 40,401 px²,
+the spectrum root-mean-square error (RMSE) fell from 1.388 to 1.000
+to 0.569 in relative units. Near 38,025 px² the original basis drove
+the fitted spectrum close to zero, amplifying errors in the angular
+coefficients because the spectrum is the denominator of each ratio.
+With the 1.2-pixel basis, the dip and the angular excursions were
+smaller. The two fitted peak heights remained about 4–5% below the
+truth evaluated at their native samples at all three widths.
+
+![Noiseless native-grid spectrum and angular coefficients for three Gaussian basis widths, with the input truth](figures/basis-width-native-overview.png)
+
+*Figure 19. Spectrum, $\beta_2$, and $\beta_4$ across the source
+range. The dashed curve is the prescribed input and the markers are
+native samples of each fit. The angular panels show samples with
+positive fitted spectrum. Triangles mark values beyond the display range.*
+
+![Zoom of the 4d doublet, the weak spectrum above it, and the corresponding angular coefficients](figures/basis-width-4d-zoom.png)
+
+*Figure 20. The upper panels separate the bright peaks from the
+neighboring weak spectrum so that both are visible. The gray region
+in the angular panels marks the ripple region.*
+
+Within the noiseless bright cores, defined by a true spectrum above 20
+relative units from 31,600 to 36,700 px², the narrower basis increased
+the angular error. From 1.6 to 1.2 pixels, the $\beta_2$ RMSE rose from
+0.0023 to 0.0076, and the $\beta_4$ RMSE rose from 0.0055 to 0.0107.
+
+**Isolated line shifted across basis centers.** We forward-projected
+the isolated $4d_{5/2}$ line at nine equally spaced radii from 186.5 to
+188.5 pixels, including both basis centers and the midpoint. We held
+its true energy width, height, and angular coefficients fixed. For
+each position we measured spectrum RMSE on both sides, from 3.5 to 8
+source Gaussian widths in energy. The mean RMSE across positions was
+1.42, 1.28, and 1.18 for the 1.6-, 1.4-, and 1.2-pixel bases,
+respectively. The worst-position RMSE fell from 2.50 to 1.96 between
+1.6 and 1.2 pixels. The 1.2-pixel basis gave the smallest ripple error
+at the midpoint, while the 1.4-pixel basis did best directly on either
+center. At the line's original position, the 1.2-pixel basis reduced
+the upper-side ripple error from 1.35 to 0.37 and increased the
+lower-side error from 0.87 to 1.20. The extent and side of the
+improvement therefore depend on the line's position.
+
+**Paired noisy acquisitions.** We reused the 240 Poisson acquisitions
+and 600 whole-shot bootstrap draws per acquisition from Sections
+4.6–4.7. Each acquisition had 160 shots with 450 expected hits per
+shot. The noisy core summary uses the ten native points from
+31,600 to 36,700 px² with a true spectrum above 40 in the source
+model's relative units before scaling to the acquisition yield.
+RMSE here compares individual acquisitions with physical truth.
+Coverage and availability are averaged over the native points in each
+region, with undefined intervals counted as misses for coverage.
+
+| Native-grid result | 1.6 px | 1.4 px | 1.2 px |
+| --- | ---: | ---: | ---: |
+| Noisy spectrum RMSE above the doublet (hits per px²) | 0.259 | 0.251 | 0.245 |
+| Noisy spectrum RMSE at the bright cores (hits per px²) | 0.573 | 0.575 | 0.602 |
+| Spectrum coverage of physical truth above the doublet | 93.9% | 94.6% | 95.3% |
+| Spectrum coverage of physical truth at the bright cores | 90.3% | 90.5% | 89.4% |
+| $\beta$ interval availability above the doublet | 13.8% | 13.8% | 13.5% |
+
+Above the doublet, the mean shot-to-shot spectrum standard deviation
+was 0.242–0.244 hits per px² for all widths. Reducing the systematic
+ripple therefore made only a modest difference to the spectrum error
+of an individual acquisition. At the bright cores, the 1.2-pixel
+basis increased the noiseless spectrum error across the core samples
+and raised the noisy RMSE by about 5% relative to 1.6 pixels. The
+nominal 95% spectrum intervals covered their respective noiseless
+fits in about 95–96% of acquisitions in both regions. The difference
+between those rates and coverage of physical truth at the bright
+cores reflects the systematic discrepancy between the fits and the source.
+
+Bright-core $\beta_2$ and $\beta_4$ coverage against physical truth
+remained about 94–95% for all three widths. Above the doublet, all
+three bases produced a $\beta$ interval containing physical truth
+in about 13% of acquisitions at a typical native sample. The spectrum
+in that region was often too close to zero to constrain the angular
+ratios at the tested count level.
+
 ## 5. Conclusions and scope
 
 The pilot supports Poisson propagation under independent Poisson
@@ -993,11 +1083,14 @@ in intrinsic angular profiles, energy jitter, and occupancy-dependent
 loss remain open, as does testing the assumed shot statistics on
 repeated real acquisitions.
 
-Basis tuning for a real experiment is deferred. A later comparison can
-test Gaussian widths of 1.4 and 1.2 pixels against the existing 1.6-pixel
-basis while holding radial centers, angular orders, and regularization
-fixed. Shifting isolated lines relative to the basis centers will test
-whether any improvement depends on where a line falls between centers.
+For the tested source and zero regularization, the 1.2-pixel basis
+reduced the systematic spectrum ripples above the $4d$ doublet while
+increasing spectrum error across the bright cores. The isolated-line
+test showed that the best width depends on where a line sits relative
+to the radial basis centers. At the tested shot count, the smaller
+ripples had little effect on the reliability of angular intervals in
+the adjacent weak region. These results concern the simulated source,
+detector, and shot statistics used here.
 
 The simulator, plotting code, synthetic checkpoints, and numerical
 outputs are maintained outside the PBASEX-Julia checkout. The report
