@@ -51,7 +51,7 @@ of dim and bright shots. The moving-block bootstrap also uses their order.</p>
 <div class="controls">
 <label for="length">Moving-block length</label>
 <select id="length">
-<option>2</option><option selected>3</option><option>4</option><option>5</option>
+<option value="1">1 (individual shots)</option><option>2</option><option selected>3</option><option>4</option><option>5</option>
 </select>
 <label for="method">Draw using</label>
 <select id="method">
@@ -59,6 +59,7 @@ of dim and bright shots. The moving-block bootstrap also uses their order.</p>
 <option selected value="block">Moving-block bootstrap</option>
 </select>
 </div>
+<p class="note">At block length 1, the two bootstrap distributions and their intervals coincide.</p>
 <div id="draw" class="shots" aria-label="Latest simulated acquisition"></div>
 <p id="drawText" aria-live="polite">Draw ten shots to see how their total changes.</p>
 <div class="controls">
