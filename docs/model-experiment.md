@@ -19,6 +19,12 @@ synthetic 4d doublet and reproduced the weak outer features. Isolated-line
 inversions traced the nearby ripples to the strong 4d line. Regularization
 reduced the ripples and stabilized $\beta_2$ in the weak tail, with a
 small additional loss in peak height.
+In 240 paired noisy acquisitions at `reg=0` and `reg=10`, the bright
+4d angular intervals covered physical truth in 94–95% of runs across
+the peak cores. Spectrum coverage was close to 95% against the noiseless
+fit and lower against physical truth. Only about 14% of weak-tail
+acquisitions yielded a defined angular interval at a typical native
+sample in that region.
 
 ## 1. Research questions
 
@@ -153,6 +159,96 @@ interior windows in the quantitative comparisons span 49–420.25 detector
 px². Each had 240 defined intervals per method for the cases in Figures 2–4.
 See [counting-error estimation](counting-errors.md) and
 [shot-resolved uncertainties](shot-uncertainties.md).
+
+### 2.4 Mathematical checks on uncertainty propagation
+
+With the basis, center, detector geometry, calibration, energy samples,
+and regularization fixed, the isotropic and angular components are
+linear in the input image. Let $\mathbf n$ be the vector of raw detector
+pixel counts and let $A$ represent folding, the regularized inversion,
+and evaluation at a native energy or integration over a window. The
+fitted components are $\mathbf z=A\mathbf n$, with $z_0$ the isotropic
+component and $\beta_\ell=z_\ell/z_0$. Writing $A$ on the raw pixels
+keeps the covariance induced when a detector pixel contributes more than
+once to the folded image.
+
+**Independent Poisson counts.** For independently sampled pixels with
+means $\mu_i$, $\operatorname{Cov}(\mathbf n)=\operatorname{diag}(\boldsymbol\mu)$.
+It follows exactly that
+
+$$
+\operatorname{Cov}(\mathbf z)
+=A\,\operatorname{diag}(\boldsymbol\mu)\,A^\mathsf T.
+$$
+
+Since $\mathbb E[n_i]=\mu_i$, replacing each $\mu_i$ by $n_i$ gives an
+unbiased estimator of this linear covariance. Taking its diagonal square
+roots gives the reported standard errors of the linear estimates.
+For a ratio, let $a_0$ and $a_\ell$ denote the corresponding rows of $A$.
+The gradient with respect to raw counts is
+$(a_\ell-\beta_\ell a_0)/z_0$. The plug-in delta-method variance is therefore
+
+$$
+\widehat{\operatorname{Var}}(\widehat\beta_\ell)
+\simeq \frac{\sum_i n_i(a_{\ell i}-\widehat\beta_\ell a_{0i})^2}
+             {\widehat z_0^2}.
+$$
+
+The cross term retains the covariance between numerator and denominator.
+The exact covariance identity applies to the linear quantities. The ratio
+variance is a first-order approximation that needs the denominator well
+separated from zero. The Poisson calculation also assumes that the raw
+pixels are independent. Fluctuating shot intensity can violate that
+assumption because it changes many pixels together.
+
+**Whole-shot resampling.** Let $\mathbf n_s$ be the detector histogram of
+shot $s$ and $\mathbf t_s=A\mathbf n_s$ its fitted component vector.
+For any draw with shot multiplicities $m_s$,
+
+$$
+A\left(\sum_s m_s\mathbf n_s\right)=\sum_s m_s\mathbf t_s.
+$$
+
+This identity proves that the component vector obtained by summing
+precomputed contributions is the same as the one from a new inversion of
+the resampled image, up to floating-point rounding. It also applies when
+each shot is first projected into the existing basis coordinates. Forming
+each $\beta_\ell$ after summing the draw retains the joint fluctuations of
+the angular numerator and isotropic denominator. Reusing the same $m_s$
+across all energies preserves the covariance needed for contrasts.
+
+For $N$ independently resampled shots drawn uniformly from the observed
+roster, the exact covariance of the bootstrap total conditional on that
+roster is
+
+$$
+\operatorname{Cov}_*\!\left(\sum_s m_s\mathbf t_s\right)
+=\sum_{s=1}^N(\mathbf t_s-\bar{\mathbf t})(\mathbf t_s-\bar{\mathbf t})^\mathsf T.
+$$
+
+This follows by multiplying the empirical covariance of one draw by $N$.
+It gives an analytic check on
+the bootstrap normalization. The finite-draw standard errors and
+percentiles approximate properties of that conditional distribution.
+Nominal percentile coverage is an approximation for repeated
+acquisitions. Ordinary shot resampling assumes exchangeable independent
+shots, and the usual independent and identically distributed bootstrap
+argument for ratios uses finite second moments and a population
+denominator away from zero. Moving blocks can represent short-range
+dependence under stationarity, with accuracy that depends on the block
+length and number of shots. [Ordinary bootstrap](https://doi.org/10.1214/aos/1176344552) ·
+[Moving-block bootstrap](https://doi.org/10.1214/aos/1176347265)
+
+The regression tests compare resampled contributions with explicit image
+refits and check Poisson propagation against simulated histograms. The
+coverage experiments below check a separate property, how often the
+reported intervals contain their target under the specified data
+generator. The intervals are pointwise in energy. The calculation holds
+analysis settings fixed, so uncertainty in the detector response,
+geometry, calibration, and basis choice requires separate evidence.
+[Full derivation](uncertainty-derivation.md) ·
+[Counting tests](../test/counting_errors.jl) ·
+[Shot tests](../test/shot_uncertainties.jl)
 
 ## 3. Results
 
@@ -410,6 +506,108 @@ The noiseless sweep measures the bias and angular stability of the
 tested settings. The choice for a real acquisition also depends on
 how they respond to shot noise.
 
+### 4.6 Noisy shots and one acquisition's error bars
+
+We simulated 240 independent acquisitions of 160 Poisson shots with
+450 expected detected electrons per shot. For each detected hit we
+sampled a pixel from the normalized projected image in Figure 7.
+This gives the same detector-pixel distribution as sampling a 3D
+electron from this ideal source and projecting and binning it. The
+mean acquisition contained 71,990 detected events. We used the same
+events and the same 600 whole-shot bootstrap draws for both `reg=0`
+and `reg=10`. The plotted range contains 346 positive-radius native
+samples, from 1 to 346 pixels. Both fits used the existing basis
+through order 10. The coverage analysis reports the spectrum,
+$\beta_2$, and $\beta_4$.
+
+The public shot API returns integrated windows. For the native-grid
+experiment we evaluated the same inverse response at each native
+sample and applied the same whole-shot resampling and percentile
+summary. The native component calculation reproduced the earlier
+noiseless inversion to $1.9\times10^{-12}$ in maximum absolute
+component difference. As an independent code check, we compared the
+paired draws for one acquisition with public `pbasex_shots()` results
+in three windows bounded by consecutive native samples. Integrating
+the two native component values before taking the ratio reproduced the
+window yields within $2.8\times10^{-12}$ and the finite $\beta_2$
+and $\beta_4$ draws within $1.7\times10^{-10}$ in maximum absolute
+difference across both settings. The undefined-draw masks agreed.
+
+![One synthetic acquisition's fitted spectrum and beta values with their pointwise 95% bootstrap intervals and known truth](realistic-single-acquisition-bootstrap.png)
+
+*Figure 11. First acquisition in seed order, containing 72,046 hits.
+The dashed curve is the physical truth. The colored lines are the two
+fits. Shaded bands and vertical bars give the 2.5th–97.5th bootstrap
+percentiles. Bottom ticks mark native samples where $\beta$ intervals
+are undefined. Open circles in the zoom show finite fitted ratios
+without an interval.*
+
+At the bright $4d_{5/2}$ sample, 35,344 px², all three reported
+intervals contain the physical truth for both settings. For example,
+$\beta_2$ from `reg=10` was 0.710 with a 95% interval of [0.560, 0.855],
+against a true value of 0.682. At 38,025 px², both spectrum intervals
+span zero. Neither fit reports a $\beta$ interval there because the
+yield does not have a positive lower confidence limit. The figure
+shows what one acquisition would report. The repeated experiment
+measures how often that report covers a reference.
+
+### 4.7 Recovery and coverage over repeated acquisitions
+
+![The median and central 68% of native spectrum and beta estimates across paired simulated acquisitions](realistic-noisy-native-recovery.png)
+
+*Figure 12. Run-to-run recovery. Solid curves are the medians across
+the simulated acquisitions and shading spans their 16th–84th
+percentiles. For $\beta$, the calculation uses acquisitions with
+positive pooled fits. These bands describe the spread of fitted
+values across runs. Figure 11 shows the uncertainty reported from a
+single run.*
+
+Regularization reduced the RMS error of the median reconstructed
+spectrum above the doublet by 23%, from 0.0830 to 0.0640 hits per px²
+over ten native samples from 36,864 to 40,401 px². At the ten bright
+$4d$ core samples, the same spectrum error increased from 0.283
+to 0.328 hits per px². For this comparison the bright core is the
+set of samples within 31,600–36,700 px² for which the input
+spectrum exceeds 40 in the relative units of Figure 6.
+
+![Pointwise coverage against physical truth and the noiseless fit for reg zero and reg ten](realistic-noisy-native-coverage.png)
+
+*Figure 13. The left column uses physical truth as the target, and
+the right column uses the noiseless fit at the corresponding
+regularization. Dotted curves show the fraction of acquisitions
+with a defined $\beta$ interval. Undefined intervals count as
+misses in the coverage curves. The gray band identifies the weak
+ripple region above the doublet.*
+
+| Metric | `reg=0` | `reg=10` |
+| --- | ---: | ---: |
+| Bright-core spectrum coverage of the noiseless fit | 95.1% | 94.9% |
+| Bright-core spectrum coverage of physical truth | 90.3% | 89.2% |
+| Bright-core $\beta_2$ coverage of physical truth | 94.4% | 94.3% |
+| Bright-core $\beta_4$ coverage of physical truth | 94.7% | 94.6% |
+| Weak-tail spectrum coverage of physical truth | 93.9% | 94.6% |
+| Weak-tail $\beta$ interval availability | 13.8% | 13.5% |
+
+These percentages average pointwise fractions across samples in the
+specified region. The 240 acquisitions are independent. Native samples
+within each acquisition are correlated, so they cannot be counted as
+independent trials when assigning error bars to a coverage estimate.
+
+The bright-core $\beta$ intervals were defined in all acquisitions.
+Their coverage of about 94–95% supports using the reported errors for
+bright-line anisotropy at this shot count and intensity. The spectrum
+intervals were calibrated against the noiseless reconstruction at both
+settings. Their lower coverage of the physical source is consistent
+with the peak-height bias measured in the noiseless test.
+
+In the weak tail, coverage of physical $\beta_2$ among acquisitions
+with a defined interval was 93.1% at `reg=0` and 91.4% at `reg=10`.
+The corresponding fractions over all acquisitions were only 12.8%
+and 12.4%. At 38,025 px², just 4 of 240 acquisitions returned a defined
+$\beta$ interval at `reg=0`, and 6 did so at `reg=10`. Regularization
+improved the weak-tail spectrum under these conditions. It did little
+to make a native-sample $\beta$ interval available there.
+
 ## 5. Conclusions and scope
 
 The pilot supports Poisson propagation under independent Poisson
@@ -421,13 +619,20 @@ also depends on reconstruction and detector response. Under serially
 correlated brightness, moving blocks improved spectrum coverage and
 left substantial undercoverage at the tested acquisition length.
 
-The full-detector verification establishes a noiseless reference for the
-existing basis. The isolated-line test showed that pixel-area integration
-was unnecessary for the ripples to appear. The regularization sweep
-measured the trade-off between suppressing the ripples and preserving
-peak heights and angular structure. Repeated noisy acquisitions on the
-full detector, energy or angular jitter, and occupancy-dependent loss
-remain open.
+The full-detector verification links the analytic covariance and
+resampling identities to the observed coverage. For independent shots
+at the tested count level, the bright-line angular intervals were close
+to nominal, and the spectrum intervals described sampling variation
+around the corresponding noiseless fit. Physical spectrum coverage
+also depended on peak-height bias. In weak regions, the fraction of
+acquisitions with a defined angular interval limits what can be reported.
+The correlated-shot pilot shows that moving blocks can improve coverage
+while still giving intervals that are too narrow for the spectrum.
+Repeated real acquisitions can check the sampling spread, and an
+independent reference can check bias from the detector and reconstruction.
+
+Full-detector verification with correlated shots, energy or angular
+jitter, and occupancy-dependent loss remains open.
 
 Basis tuning for a real experiment is deferred. A later comparison can
 test Gaussian widths of 1.4 and 1.2 pixels against the existing 1.6-pixel
