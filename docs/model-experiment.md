@@ -608,6 +608,35 @@ $\beta$ interval at `reg=0`, and 6 did so at `reg=10`. Regularization
 improved the weak-tail spectrum under these conditions. It did little
 to make a native-sample $\beta$ interval available there.
 
+### 4.8 Why spectrum and angular error bars behave differently
+
+The spectrum is the fitted isotropic density $z_0$, a linear function of
+the detector counts at fixed analysis settings. Its bootstrap interval
+can span zero and still quantify the sampling uncertainty in the fitted
+signal. In that case the interval shows which signal levels are
+compatible with the data and that a positive signal has not been
+resolved at that sample. For example, at 38,025 px² in Figure 11,
+`reg=10` gave a spectrum of 0.061 hits per px² with a 95% interval of
+[−0.428, 0.487]. The true spectrum was 0.145 hits per px². Averaged
+across the ten weak-tail samples, spectrum coverage of physical truth
+was 93.9% at `reg=0` and 94.6% at `reg=10`.
+
+The angular coefficient $\beta_\ell=z_\ell/z_0$ divides by that same
+fitted density. When plausible values of $z_0$ approach zero, small
+fluctuations in either fitted component can produce large changes in
+the ratio. The current shot-bootstrap rule requires a positive pooled
+isotropic component, a positive lower endpoint for its interval, and
+at least two positive-yield draws before reporting a $\beta_\ell$
+interval. Both fits at 38,025 px² had spectrum intervals spanning
+zero, so neither gave a reportable $\beta$ interval in that acquisition.
+[Shot uncertainty documentation](shot-uncertainties.md)
+
+At the bright 4d peaks, the yield was well separated from zero and
+every acquisition gave defined angular intervals. Those intervals
+covered physical $\beta_2$ and $\beta_4$ in about 94–95% of runs.
+The relevant condition is a well-resolved positive yield. In this
+experiment it was met most readily near strong spectral peaks.
+
 ## 5. Conclusions and scope
 
 The pilot supports Poisson propagation under independent Poisson
@@ -624,8 +653,10 @@ resampling identities to the observed coverage. For independent shots
 at the tested count level, the bright-line angular intervals were close
 to nominal, and the spectrum intervals described sampling variation
 around the corresponding noiseless fit. Physical spectrum coverage
-also depended on peak-height bias. In weak regions, the fraction of
-acquisitions with a defined angular interval limits what can be reported.
+also depended on peak-height bias. In weak regions, a spectrum interval
+still quantifies sampling uncertainty when the fitted yield is compatible
+with zero. Reliable $\beta$ recovery requires a well-resolved positive
+yield, which this experiment achieved mainly near strong peaks.
 The correlated-shot pilot shows that moving blocks can improve coverage
 while still giving intervals that are too narrow for the spectrum.
 Repeated real acquisitions can check the sampling spread, and an
