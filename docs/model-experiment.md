@@ -112,6 +112,16 @@ block interval is [24, 56] electrons. Both contain the true mean of 40.
 This is one inclusion check. Coverage is the fraction of such checks
 that succeed across independently recorded acquisitions.
 
+The page also generates fresh ten-shot records and checks both intervals
+for each one. The exact coverage can be computed by weighting all 1,024
+possible records by their probabilities. For the independent machine,
+coverage is 97.9% for ordinary resampling and 87.5% for three-shot blocks.
+For the correlated machine, it is 73.2% and 60.9%, respectively. The
+three-shot interval was wider for the example record above, yet its
+coverage was lower across fresh records. With just ten shots, the block
+bootstrap has few observed sequences to use. The effect of block length
+depends on the acquisition length and the correlation structure.
+
 ## 1. Research questions
 
 The experiment asks whether pBASEX recovers the input spectrum and angular
