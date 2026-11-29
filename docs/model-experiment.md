@@ -34,6 +34,59 @@ blocks restored most of the lost coverage in 2,763-shot acquisitions.
 Shared brightness mainly affected absolute yields. Correlated changes
 in doublet composition also affected the ratio of the two line yields.
 
+## A ten-shot introduction to the bootstrap
+
+Suppose a dim shot yields two electrons and a bright shot yields six.
+We record ten shots in this order:
+
+```text
+Dim  Dim  Dim  Bright  Bright  Bright  Bright  Dim  Dim  Dim
+```
+
+The measured total is 36 electrons. To estimate how much a fresh ten-shot
+total might fluctuate, the ordinary bootstrap picks ten shots one at a
+time from the original record. Every pick uses all ten recorded shots,
+including any that were picked earlier. Four of the ten recorded shots
+are bright, so the number of bright shots in a bootstrap acquisition
+follows a binomial distribution with ten picks and bright probability
+0.4. If $K$ of the picks are bright, their total yield is $20+4K$.
+
+We can compare this estimate with two known machines. In the independent
+machine, each shot is equally likely to be bright or dim. In the
+correlated machine, the first shot is equally likely to be bright or dim,
+and each following shot has an 80% chance of matching its predecessor.
+Both machines have the same mean yield per shot. The correlated machine
+produces longer runs of bright or dim shots, so its ten-shot totals vary
+more.
+
+The moving-block bootstrap samples consecutive groups. With length three,
+the possible groups are shots 1–3, 2–4, and so on through 8–10. Each
+group stays eligible for repeat selection. A bootstrap acquisition draws
+three full groups and the first shot of a fourth group, giving ten shots
+in total. This preserves the observed order within each group.
+
+| Source of ten-shot totals | Standard deviation (electrons) |
+| --- | ---: |
+| True independent machine | 6.32 |
+| True correlated machine | 11.41 |
+| Ordinary bootstrap from the recorded shots | 6.20 |
+| Moving-block bootstrap from the same shots, length three | 8.00 |
+
+The bootstrap values in the table are exact for this record and these
+resampling rules. The ordinary bootstrap recovers nearly the independent
+machine's spread and misses much of the correlated machine's spread.
+Blocks of three recover some of that extra variation. With only ten
+recorded shots, even the block estimate remains low, and making the
+blocks longer need not improve it. More bootstrap draws trace out the
+distribution implied by the record. More measured shots give us better
+evidence about the machine itself.
+
+[Try the interactive ten-shot experiment](ten-shot-bootstrap.html).
+Save the HTML file and open it in a browser to run the demonstration.
+Switch between the independent and correlated machines, change the block
+length, and draw one acquisition or 1,000. The page overlays the simulated
+totals with the exact distributions.
+
 ## 1. Research questions
 
 The experiment asks whether pBASEX recovers the input spectrum and angular

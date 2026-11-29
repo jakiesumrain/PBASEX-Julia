@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bootstrap a ten-shot experiment</title>
+<style>
+:root{font:16px system-ui,sans-serif;color:#172635;background:#f4f7f7;color-scheme:light}
+body{max-width:930px;margin:auto;padding:1.5rem 1rem}
+h1{font-size:clamp(1.8rem,5vw,2.65rem);line-height:1.15;margin:.2rem 0 .6rem}
+h2{font-size:1.14rem;margin:0 0 .65rem}
+p{line-height:1.5;margin:.45rem 0 .85rem}
+section{background:white;border:1px solid #dbe4e6;border-radius:.8rem;padding:1rem;margin:1rem 0}
+.shots,.controls,.key{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;margin:.6rem 0}
+.shots{min-height:2.25rem}
+.group{display:flex;gap:.25rem;border:1px solid #9aacae;border-radius:.38rem;padding:.21rem;margin-right:.15rem}
+.shot{background:#e7ecee;border-radius:.3rem;text-align:center;min-width:1.6rem;padding:.28rem;font-variant-numeric:tabular-nums}
+.bright{background:#cceee8;color:#075b54;font-weight:700}
+button,select{border:1px solid #08645e;border-radius:.36rem;padding:.45rem .65rem;font:inherit}
+button{background:#08645e;color:white;cursor:pointer}
+button:last-child,select{background:white;color:#08645e}
+select{font-size:.95rem}
+label{font-weight:600;margin-right:.35rem}
+small,.note{color:#4b616a}
+svg{display:block;max-width:100%;height:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:.93rem}
+th,td{padding:.4rem .3rem;border-bottom:1px solid #e1e8ea;text-align:right}
+th:first-child,td:first-child{text-align:left}
+.key{gap:1rem;font-size:.86rem}
+.key span::before{display:inline-block;content:"";height:.6rem;width:.8rem;background:var(--swatch);margin-right:.3rem}
+</style>
+</head>
+<body>
+<h1>Bootstrap a ten-shot experiment</h1>
+<p>Dim shots give <strong>2 electrons</strong> and bright shots give <strong>6</strong>.
+In the correlated machine, the next shot has an <strong>80% chance of matching</strong>
+the previous one. The first shot is equally likely to be dim or bright.</p>
+
+<section>
+<h2>The recorded acquisition</h2>
+<div id="original" class="shots" aria-label="Three dim, four bright, then three dim shots"></div>
+<p>The total is <strong>36 electrons</strong>. The ordinary bootstrap uses the counts
+of dim and bright shots. The moving-block bootstrap also uses their order.</p>
+<div class="controls">
+<label for="machine">True machine</label>
+<select id="machine">
+<option value=".8" selected>Correlated shots (80% stay the same)</option>
+<option value=".5">Independent shots (50% stay the same)</option>
+</select>
+</div>
+<div class="controls">
+<label for="length">Moving-block length</label>
+<select id="length">
+<option>2</option><option selected>3</option><option>4</option><option>5</option>
+</select>
+<label for="method">Draw using</label>
+<select id="method">
+<option value="ordinary">Ordinary bootstrap</option>
+<option selected value="block">Moving-block bootstrap</option>
+</select>
+</div>
+<div id="draw" class="shots" aria-label="Latest simulated acquisition"></div>
+<p id="drawText" aria-live="polite">Draw ten shots to see how their total changes.</p>
+<div class="controls">
+<button id="one">Draw one acquisition</button>
+<button id="many">Draw 1,000 acquisitions</button>
+<button id="reset">Reset draws</button>
+</div>
+</section>
+
+<section>
+<h2>How much do ten-shot totals vary?</h2>
+<div class="key" aria-label="Plot legend">
+<span style="--swatch:#92bece">Simulated bootstrap draws</span>
+<span style="--swatch:#a25122">Ordinary bootstrap</span>
+<span style="--swatch:#00786c">Moving-block bootstrap</span>
+<span style="--swatch:#172635">True machine</span>
+</div>
+<svg id="chart" viewBox="0 0 760 265" role="img" aria-label="Exact distributions and a histogram of simulated bootstrap totals"></svg>
+<table>
+<thead><tr><th scope="col">Ten-shot total</th><th scope="col">Mean</th><th scope="col">Standard deviation</th></tr></thead>
+<tbody id="summary"></tbody>
+</table>
+<p id="mc" class="note" aria-live="polite"></p>
+<p class="note">The true curve is available because this is a model. With measured data, one short record may miss longer sequences.</p>
+</section>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const observed = [0,0,0,1,1,1,1,0,0,0];
+const n = observed.length;
+const histogram = Array(n+1).fill(0);
+let number = 0;
+function showGroups(target, groups, boxed) {
+  target.replaceChildren();
+  groups.forEach(group => {
+    const holder = boxed ? document.createElement("span") : target;
+    if (boxed) holder.className="group";
+    group.forEach((value, j) => {
+      const chip = document.createElement("span");
+      chip.className = value ? "shot bright" : "shot";
+      chip.textContent = 2+4*value;
+      if (group.start !== undefined) chip.title="Recorded shot "+(group.start+j+1);
+      holder.append(chip);
+    });
+    if (boxed) target.append(holder);
+  });
+}
+showGroups(byId("original"),[observed],false);
+function convolve(a,b) {
+  const result=Array(a.length+b.length-1).fill(0);
+  a.forEach((p,i)=>b.forEach((q,j)=>{result[i+j]+=p*q;}));
+  return result;
+}
+function bootstrap(length) {
+  let result=[1];
+  const choices=n-length+1;
+  for (let slots=n; slots>0; slots-=length) {
+    const take=Math.min(length,slots);
+    const one=Array(take+1).fill(0);
+    for (let start=0;start<choices;start++) {
+      const bright=observed.slice(start,start+take).reduce((a,b)=>a+b,0);
+      one[bright]+=1/choices;
+    }
+    result=convolve(result,one);
+  }
+  return result;
+}
+// Count bright shots and retain the last type as the machine evolves.
+function machine(stay) {
+  let state=[[.5,0],[0,.5]];
+  for (let length=1;length<n;length++) {
+    const next=[Array(length+2).fill(0),Array(length+2).fill(0)];
+    for (let last=0;last<2;last++) {
+      state[last].forEach((p,k)=>{
+        next[last][k+last]+=stay*p;
+        next[1-last][k+1-last]+=(1-stay)*p;
+      });
+    }
+    state=next;
+  }
+  return state[0].map((p,k)=>p+state[1][k]);
+}
+function moments(prob) {
+  const mean=prob.reduce((a,p,k)=>a+p*(2*n+4*k),0);
+  const sd=Math.sqrt(prob.reduce((a,p,k)=>a+p*(2*n+4*k-mean)**2,0));
+  return [mean,sd];
+}
+function sample(count) {
+  const length=byId("method").value==="ordinary" ? 1 : Number(byId("length").value);
+  let groups=[], bright=0;
+  for (let trial=0;trial<count;trial++) {
+    groups=[];bright=0;
+    for (let remaining=n;remaining>0;remaining-=length) {
+      const start=Math.floor(Math.random()*(n-length+1));
+      const group=observed.slice(start,start+Math.min(length,remaining));
+      group.start=start;
+      groups.push(group);
+      bright+=group.reduce((a,b)=>a+b,0);
+    }
+    histogram[bright]++;
+    number++;
+  }
+  showGroups(byId("draw"),groups,length>1);
+  byId("drawText").textContent="Latest total: "+(2*n+4*bright)+" electrons. "+(length>1 ?
+    "Boxes show the selected consecutive blocks. The last block is trimmed when needed." :
+    "Each pick is made from all ten recorded shots.");
+  render();
+}
+function render() {
+  const series=[
+    ["True machine",machine(Number(byId("machine").value)),"#172635"],
+    ["Ordinary bootstrap",bootstrap(1),"#a25122"],
+    ["Moving-block bootstrap",bootstrap(Number(byId("length").value)),"#00786c"]
+  ];
+  const svg=byId("chart");
+  svg.replaceChildren();
+  function mark(name,attrs,value) {
+    const node=document.createElementNS("http://www.w3.org/2000/svg",name);
+    for (const [key,val] of Object.entries(attrs)) node.setAttribute(key,val);
+    if (value!==undefined) node.textContent=value;
+    svg.append(node);
+  }
+  const top=Math.max(.42,...series.flatMap(x=>x[1]),...(number ? histogram.map(x=>x/number) : []));
+  const y=p=>220-178*p/top;
+  const x=k=>58+65*k;
+  [0,.1,.2,.3,.4].forEach(p=>{
+    mark("line",{x1:39,x2:731,y1:y(p),y2:y(p),stroke:"#d9e4e6"});
+    mark("text",{x:34,y:y(p)+4,fill:"#4b616a","font-size":11,"text-anchor":"end"},Math.round(p*100)+"%");
+  });
+  for (let k=0;k<=n;k++) {
+    if (number) {
+      const h=y(histogram[k]/number);
+      mark("rect",{x:x(k)-14,y:h,width:28,height:220-h,fill:"#92bece",opacity:.65});
+    }
+    mark("text",{x:x(k),y:240,fill:"#4b616a","font-size":12,"text-anchor":"middle"},2*n+4*k);
+  }
+  series.forEach(([,p,color])=>{
+    mark("polyline",{points:p.map((v,k)=>x(k)+","+y(v)).join(" "),fill:"none",stroke:color,"stroke-width":2});
+    p.forEach((v,k)=>mark("circle",{cx:x(k),cy:y(v),r:3,fill:color}));
+  });
+  mark("text",{x:382,y:262,fill:"#4b616a","font-size":12,"text-anchor":"middle"},"Total yield in one ten-shot acquisition (electrons)");
+  const body=byId("summary");
+  body.replaceChildren();
+  series.forEach(([label,prob])=>{
+    const row=document.createElement("tr");
+    [label,...moments(prob).map(x=>x.toFixed(2))].forEach((value,i)=>{
+      const cell=document.createElement(i?"td":"th");
+      if (!i) cell.setAttribute("scope","row");
+      cell.textContent=value;row.append(cell);
+    });
+    body.append(row);
+  });
+  let message="Add simulated acquisitions to compare their histogram with the exact curves.";
+  if (number>1) {
+    const [,sd]=moments(histogram.map(count=>count/number));
+    message=number.toLocaleString()+" simulated acquisitions. Estimated standard deviation: "+(sd*Math.sqrt(number/(number-1))).toFixed(2)+" electrons.";
+  } else if (number===1) message="One simulated acquisition. Draw again to start estimating its spread.";
+  byId("mc").textContent=message;
+}
+function reset() {
+  histogram.fill(0);number=0;
+  byId("draw").replaceChildren();
+  byId("drawText").textContent="Draw ten shots to see how their total changes.";
+  render();
+}
+byId("one").addEventListener("click",()=>sample(1));
+byId("many").addEventListener("click",()=>sample(1000));
+byId("reset").addEventListener("click",reset);
+["machine","length","method"].forEach(id=>byId(id).addEventListener("change",reset));
+render();
+</script>
+</body>
+</html>
