@@ -25,6 +25,10 @@ the peak cores. Spectrum coverage was close to 95% against the noiseless
 fit and lower against physical truth. Only about 14% of weak-tail
 acquisitions yielded a defined angular interval at a typical native
 sample in that region.
+The independent-Poisson counts method gave about 95% coverage for the
+bright-line angular coefficients on the same acquisitions. Its looser
+yield threshold returned more angular intervals in the weak tail,
+where the ratio remained difficult to constrain.
 
 ## 1. Research questions
 
@@ -636,6 +640,78 @@ every acquisition gave defined angular intervals. Those intervals
 covered physical $\beta_2$ and $\beta_4$ in about 94–95% of runs.
 The relevant condition is a well-resolved positive yield. In this
 experiment it was met most readily near strong spectral peaks.
+
+### 4.9 Independent-Poisson verification of the counts method
+
+The shot-bootstrap experiment was repeated with the Poisson propagation
+used by `pbasex_counts()`. Each input was the integer histogram of the
+same detected events used for the shot analysis, with the same center,
+basis, native samples, and regularization. Because the incident count
+per shot was Poisson with a fixed mean and hits were independently
+assigned to pixels, the pooled pixel counts satisfy the independent
+Poisson assumption. The pooled spectrum and angular components are
+the same fit used by the bootstrap. The two methods estimate their
+sampling uncertainties differently.
+
+For the 240-run study, we evaluated the raw-pixel covariance from
+Section 2.4 in batches, applying the same folding multiplicities and
+angular-ratio derivative as the package. We checked the batched
+results against the public native-grid `pbasex_counts()` call for
+the first acquisition at both regularization settings. The check
+covers the 346 in-band samples, the spectrum, $\beta_2$, $\beta_4$,
+their standard errors, and matching undefined-error masks. The maximum
+absolute differences in standard errors were $2.2\times10^{-14}$ for
+the spectrum and $1.7\times10^{-13}$ for the two angular orders.
+
+![Spectrum and beta estimates from pbasex_counts for the first acquisition with Poisson error bars and physical truth](realistic-counts-single-acquisition.png)
+
+*Figure 14. The first acquisition is the same one shown in Figure 11.
+Dashed lines mark the physical truth. An approximate 95% interval was
+formed as the fit plus or minus 1.96 times the reported standard error.
+The package returns the standard error itself. Bottom ticks mark
+undefined angular intervals.*
+
+![Coverage of approximate 95% Poisson intervals against the physical source and the noiseless reconstruction](realistic-counts-native-coverage.png)
+
+*Figure 15. Native-grid coverage of the approximate Poisson intervals.
+The two columns use the physical source and the corresponding noiseless
+fit as references. Dotted lines show $\beta$ interval availability.
+Coverage uses all 240 acquisitions, counting undefined intervals as misses.*
+
+| Metric | `reg=0` | `reg=10` |
+| --- | ---: | ---: |
+| Bright-core spectrum coverage of the noiseless fit | 95.5% | 95.6% |
+| Bright-core spectrum coverage of physical truth | 91.1% | 89.6% |
+| Bright-core $\beta_2$ coverage of physical truth | 95.0% | 95.0% |
+| Bright-core $\beta_4$ coverage of physical truth | 95.5% | 95.1% |
+| Weak-tail spectrum coverage of physical truth | 94.7% | 95.2% |
+| Weak-tail $\beta$ interval availability | 41.4% | 42.7% |
+| Weak-tail $\beta_2$ coverage of physical truth, all acquisitions | 40.7% | 42.0% |
+
+The bright-core angular intervals were defined in all acquisitions.
+Across those samples, the median ratio of the root mean square reported
+standard error to the empirical standard deviation was 1.00–1.01 for
+$\beta_2$ and $\beta_4$. It was 1.03 for the spectrum at both settings.
+This supports the Poisson standard errors for bright-line measurements
+under the tested independent-count model. The lower spectrum coverage
+against physical truth reflects the peak-height bias in the inversion.
+
+In the weak tail, `pbasex_counts()` produced more angular error bars
+than the shot bootstrap, which reported them in 13.8% and 13.5% of
+acquisitions for the two settings. The counts rule reports an angular
+standard error when the fitted density exceeds **one** spectrum standard
+error. The shot rule requires a positive lower endpoint of the
+**95%** bootstrap spectrum interval. The weaker counts threshold can
+admit cases whose approximate 95% spectrum interval spans zero.
+As a diagnostic, requiring a positive lower endpoint of the approximate
+95% Poisson spectrum interval reduced counts interval availability to
+13.3% and 12.4%. This is close to the shot-bootstrap availability and
+shows how strongly the comparison depends on the yield threshold.
+At a weak-tail native sample, an angular interval that contained the
+truth was obtained in fewer than half of acquisitions on average.
+Under real shot-to-shot fluctuations that correlate pixels, the
+independent-Poisson model needs a separate check, as illustrated by
+the small-grid results in Section 3.2.
 
 ## 5. Conclusions and scope
 
