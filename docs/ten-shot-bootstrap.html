@@ -49,7 +49,7 @@ of dim and bright shots. The moving-block bootstrap also uses their order.</p>
 </select>
 </div>
 <div class="controls">
-<label for="length">Moving-block length</label>
+<label for="length">Moving-block comparison length</label>
 <select id="length">
 <option value="1">1 (individual shots)</option><option>2</option><option selected>3</option><option>4</option><option>5</option>
 </select>
@@ -59,6 +59,7 @@ of dim and bright shots. The moving-block bootstrap also uses their order.</p>
 <option selected value="block">Moving-block bootstrap</option>
 </select>
 </div>
+<p id="drawMode" class="note" aria-live="polite"></p>
 <p class="note">At block length 1, the two bootstrap distributions and their intervals coincide.</p>
 <div id="draw" class="shots" aria-label="Latest simulated acquisition"></div>
 <p id="drawText" aria-live="polite">Draw ten shots to see how their total changes.</p>
@@ -159,7 +160,7 @@ function percentileInterval(prob) {
   return [quantile(.025),quantile(.975)];
 }
 function sample(count) {
-  const length=byId("method").value==="ordinary" ? 1 : Number(byId("length").value);
+  const length=drawLength();
   let groups=[], bright=0;
   for (let trial=0;trial<count;trial++) {
     groups=[];bright=0;
@@ -179,11 +180,18 @@ function sample(count) {
     "Each pick is made from all ten recorded shots.");
   render();
 }
+function drawLength() {
+  return byId("method").value==="ordinary" ? 1 : Number(byId("length").value);
+}
 function render() {
+  const comparisonLength=Number(byId("length").value);
+  byId("drawMode").textContent=byId("method").value==="ordinary"
+    ? "Draws use length 1 (one shot at a time). The length menu changes only the teal comparison curve and interval."
+    : "Draws and the teal comparison both use block length "+comparisonLength+".";
   const series=[
     ["True machine",machine(Number(byId("machine").value)),"#172635"],
     ["Ordinary bootstrap",bootstrap(1),"#a25122"],
-    ["Moving-block bootstrap",bootstrap(Number(byId("length").value)),"#00786c"]
+    ["Moving-block bootstrap",bootstrap(comparisonLength),"#00786c"]
   ];
   const svg=byId("chart");
   svg.replaceChildren();
@@ -264,7 +272,11 @@ function reset() {
 byId("one").addEventListener("click",()=>sample(1));
 byId("many").addEventListener("click",()=>sample(1000));
 byId("reset").addEventListener("click",reset);
-["machine","length","method"].forEach(id=>byId(id).addEventListener("change",reset));
+["machine","method"].forEach(id=>byId(id).addEventListener("change",reset));
+byId("length").addEventListener("change",()=>{
+  if (byId("method").value==="ordinary") render();
+  else reset();
+});
 render();
 </script>
 </body>
