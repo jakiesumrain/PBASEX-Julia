@@ -962,8 +962,16 @@ a 44th. The paired $4d_{3/2}/4d_{5/2}$ yield ratio was less sensitive.
 Its SE rose from 0.00944 at length 1 to 0.01011 at length 64, about 7%.
 Fluctuations shared by the two lines can partly cancel in their ratio.
 We therefore report 64 as the working length and 48–128 as its sensitivity
-range. Measuring interval coverage for the real experiment would require
-repeated acquisitions with a known reference value.
+range. The sweep measures sensitivity to block length within this
+record. Interpreting the 64-shot result as repeat-acquisition uncertainty
+assumes that the shot-yield distribution and its dependence structure
+are sufficiently stable over the run and representative of a repeat
+under the same conditions. The mean fitted $4d_{5/2}$ yield ranged
+from 79.4 to 87.3 per shot across four consecutive quarters of the
+record. That spread could reflect correlated fluctuations or changes in
+the acquisition conditions. Measuring interval coverage for the real
+experiment would require repeated acquisitions with a known reference
+value.
 
 ### 4.12 Effect of Gaussian basis width on the 4d doublet
 
@@ -1033,16 +1041,35 @@ region, with undefined intervals counted as misses for coverage.
 | Spectrum coverage of physical truth at the bright cores | 90.3% | 90.5% | 89.4% |
 | $\beta$ interval availability above the doublet | 13.8% | 13.8% | 13.5% |
 
+![Spectrum ripple bias, empirical scatter, and bootstrap standard errors for three basis widths](figures/basis-widths-noisy-ripples.png)
+
+*Figure 21. The left panel shows errors relative to the physical
+source in the ripple region. Circles are noiseless fit errors and
+crosses are errors of the mean over 240 noisy acquisitions. In the
+right panel, solid curves show the empirical standard deviation
+across acquisitions and dotted curves show the mean bootstrap
+standard error.*
+
 Above the doublet, the mean shot-to-shot spectrum standard deviation
 was 0.242–0.244 hits per px² for all widths. Reducing the systematic
 ripple therefore made only a modest difference to the spectrum error
 of an individual acquisition. At the bright cores, the 1.2-pixel
 basis increased the noiseless spectrum error across the core samples
-and raised the noisy RMSE by about 5% relative to 1.6 pixels. The
-nominal 95% spectrum intervals covered their respective noiseless
-fits in about 95–96% of acquisitions in both regions. The difference
-between those rates and coverage of physical truth at the bright
-cores reflects the systematic discrepancy between the fits and the source.
+and raised the noisy RMSE by about 5% relative to 1.6 pixels.
+
+Relative to 1.6 pixels, the estimated change in physical-truth
+spectrum coverage at 1.2 pixels was +1.4 percentage points above the
+doublet and −0.9 points at the bright cores. The respective approximate
+95% Monte Carlo margins were ±0.7 and ±1.0 percentage points. We
+formed the margins from the paired coverage differences, averaging
+the coverage indicators over native points within each acquisition
+before estimating variability across the 240 independent acquisitions.
+The bright-core coverage change is within Monte Carlo uncertainty.
+The increase in bright-core RMSE gives clearer evidence of a recovery
+cost. The nominal 95% spectrum intervals covered their respective
+noiseless fits in about 95–96% of acquisitions in both regions. The
+lower physical-truth coverage at the bright cores reflects the
+systematic discrepancy between the fits and the source.
 
 Bright-core $\beta_2$ and $\beta_4$ coverage against physical truth
 remained about 94–95% for all three widths. Above the doublet, all
