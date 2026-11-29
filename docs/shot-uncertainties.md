@@ -255,7 +255,10 @@ by_shot = pbasex_shot_yields(checkpoint_path; basis=basis_path,
                             center=(477, 474), rotation=90, reg=0.0)
 y = by_shot.yields[:, 1]
 centered = y .- mean(y)
-acf(k) = sum(centered[1:end-k] .* centered[1+k:end]) / sum(abs2, centered)
+function acf(k::Integer)
+    0 <= k < length(centered) || throw(ArgumentError("Lag must be between 0 and the number of shots minus one"))
+    return sum(centered[1:end-k] .* centered[1+k:end]) / sum(abs2, centered)
+end
 ```
 
 Rows match `by_shot.shot_ids` in acquisition order and columns match the
