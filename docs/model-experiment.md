@@ -1305,6 +1305,59 @@ noisy fit in either window, so the visible ripples in this acquisition
 come predominantly from the inversion's response to counting
 fluctuations.
 
+### 4.16 Angular cutoff in the real 93 eV Xe acquisition
+
+We refit the corrected November 13 Xe checkpoint from Section 4.11 at
+$\ell_{\max}=2$ and $\ell_{\max}=4$. Both fits used the same 1,258,772
+events from 2,763 shots, quadrant geometry, the original one-based
+detector center $(477,474)$, and a 90° counterclockwise rotation. The
+bases used 512 radial samples, 256 Gaussian centers, a width parameter
+of 1.6 detector pixels, and zero regularization. We factorized the
+forward matrix for each cutoff using its corresponding Legendre columns.
+
+The fixed energy windows come from Section 4.10. Their fitted spectrum
+maxima in the real data were 32,761, 35,344, and 96,100 px² for
+$4d_{3/2}$, $4d_{5/2}$, and $5s$, respectively. The coefficients describe
+the full signal integrated within each window, including any underlying
+continuum. We used 5,000 matched moving-block bootstrap draws with a
+block length of 64 shots and Xoshiro seed 42. This is the working block
+length from the yield diagnostic in Section 4.11. The fitted curves
+from the checkpoint and its pooled histogram agreed numerically at
+each cutoff.
+
+![Real Xe angular densities for both fit cutoffs in the two 4d windows and the 5s window, with bootstrap intervals](figures/xe93-angular-l2-l4.png)
+
+*Figure 25. Absolute densities above and unit-integral densities below.
+Shading shows pointwise 95% moving-block bootstrap percentile intervals.
+Polar angles are measured from the polarization axis. The two fits
+give similar curves in all three windows.*
+
+![Window-integrated beta2 and beta4 estimates and 95% confidence intervals for the real 93 eV Xe acquisition](figures/xe93-betas-l2-l4.png)
+
+*Figure 26. The left panel compares $\beta_2$ from the two fits. The right
+panel shows $\beta_4$ from the order-4 fit. Error bars give the 95%
+moving-block bootstrap percentile intervals listed below.*
+
+| Peak and window (px²) | $\beta_2$, $\ell_{\max}=2$ | $\beta_2$, $\ell_{\max}=4$ | $\beta_4$, $\ell_{\max}=4$ |
+| --- | ---: | ---: | ---: |
+| $4d_{3/2}$, 31,200–34,050 | 0.1712 [0.1362, 0.2064] | 0.1637 [0.1186, 0.2038] | +0.0204 [−0.0322, +0.0786] |
+| $4d_{5/2}$, 34,050–37,200 | 0.2038 [0.1812, 0.2286] | 0.2071 [0.1834, 0.2356] | −0.0065 [−0.0380, +0.0190] |
+| $5s$, 92,700–99,500 | 0.6139 [0.5164, 0.7469] | 0.6075 [0.5070, 0.7407] | +0.0002 [−0.1374, +0.1529] |
+
+The paired difference $\beta_2^{(\ell_{\max}=4)}-
+\beta_2^{(\ell_{\max}=2)}$ was −0.0075 [−0.0318, +0.0133] for
+$4d_{3/2}$, +0.0033 [−0.0065, +0.0154] for $4d_{5/2}$, and
+−0.0064 [−0.0646, +0.0474] for $5s$. The paired intervals use the
+same resampled shots for both cutoffs and all include zero.
+
+All three $\beta_4$ intervals also include zero. The $4d_{5/2}$ window
+gives the tightest constraint. The wider $5s$ interval allows a larger
+fourth-order contribution despite the estimate being close to zero.
+Under the direct one-photon electric-dipole model, these results support
+using $\ell_{\max}=2$ for the three reported peak distributions. The
+intervals quantify sampling uncertainty for this run at fixed detector
+correction, center, basis settings, and energy windows.
+
 ## 5. Conclusions and scope
 
 The pilot supports Poisson propagation under independent Poisson
