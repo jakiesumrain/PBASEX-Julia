@@ -97,6 +97,8 @@ julia --project=. --threads=auto examples/invert_detector_image.jl
   uses `pbasex_shots` to bootstrap arbitrary energy intervals from corrected event checkpoints.
   The guide also shows how to [extract fitted yields in acquisition order](docs/shot-uncertainties.md#per-shot-fitted-yields-in-acquisition-order)
   with `pbasex_shot_yields`.
+- [Angular distributions with pointwise uncertainty](docs/counting-errors.md#angular-distributions-in-an-energy-interval)
+  shows how to use either estimator to report the angular density within an energy interval.
 - [Synthetic VMI validation experiment](docs/model-experiment.md) reports spectrum
   and beta recovery, uncertainty coverage, and detector-loss tests against a known 3D source.
   It includes a [real-run block-length diagnostic](docs/model-experiment.md#411-choosing-a-block-length-for-the-november-13-acquisition)

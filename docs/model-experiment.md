@@ -40,6 +40,11 @@ In the realistic model at zero regularization, narrowing the Gaussian
 basis from 1.6 to 1.2 pixels reduced noiseless spectrum error above the
 $4d$ doublet by 59%. With noisy shots it reduced spectrum RMSE there
 by 5% and raised spectrum RMSE at the bright cores by 5%.
+For angular distributions integrated over energy windows, the histogram
+and checkpoint methods agreed to numerical precision in a matched
+acquisition for each source model. In the faint continuum, both returned
+absolute angular errors while the bootstrap yield interval crossed zero,
+leaving its normalized shape unresolved.
 
 ## A ten-shot introduction to the bootstrap
 
@@ -1077,6 +1082,281 @@ three bases produced a $\beta$ interval containing physical truth
 in about 13% of acquisitions at a typical native sample. The spectrum
 in that region was often too close to zero to constrain the angular
 ratios at the tested count level.
+
+### 4.13 Angular density integrated over an energy window
+
+This check uses two source models from the report. The **four-component
+pilot** from Section 2 uses the half-plane variant on the 49 × 49 detector.
+Its odd-order component can produce different densities in the forward and
+backward directions. The **realistic synthetic VMI spectrum** from
+Section 4.1 uses an even-order fit on the 1023 × 1023 detector. Its strong
+$4d$ lines, weak $5s$ and $5p$ features, and faint continuum provide windows
+with different yield and angular shape.
+
+For each window $w=[E_a,E_b]$, integrate the prescribed source of every
+component, including the continuum, before comparing it with the fit:
+
+$$
+B^{\rm true}_{w\ell}
+=n_{\rm shots}\sum_k\int_{E_a}^{E_b}S_k(E)\beta_{\ell k}(E)\,dE,
+\qquad \beta_{0k}=1,
+$$
+
+$$
+D^{\rm true}_w(\theta)=\frac{1}{4\pi}
+\sum_\ell B^{\rm true}_{w\ell}P_\ell(\cos\theta),\qquad
+S^{\rm true}_w(\theta)=\frac{D^{\rm true}_w(\theta)}{B^{\rm true}_{w0}} .
+$$
+
+$D_w$ is the fitted density in electrons per steradian. $S_w$ has unit
+integral over solid angle. For the absolute density, a shift in the fitted
+yield can move the entire curve. The normalized curve helps identify changes
+in shape. Angles are measured from the positive detector symmetry axis,
+with $0^\circ$ pointing up in these simulations.
+
+#### Matched histogram and checkpoint
+
+Generate an independent-Poisson acquisition with 160 shots for each
+source. Sample energies from numerical cumulative distributions on 32,769
+points per source component. Draw $\mu=\cos\theta$ by rejection from the
+prescribed angular density and draw $\phi$ uniformly. Discard the
+line-of-sight coordinate and bin the same events into a histogram and a
+checkpoint with unit detector pixels. Normalize to 34 expected electrons
+per shot for the pilot and 450 for the realistic source. The independent
+reference curves above use quadrature on the continuous source functions.
+
+Use Xoshiro seeds 400241 for the pilot and 920241 for the realistic source
+and add 5,000,000 for the corresponding bootstrap seeds. The pilot uses the
+basis and regularization from Section 2.3 with orders 0, 1, 2 and 4.
+The realistic run uses the 1.6-pixel Gaussian basis settings from
+Section 4.3, with radial centers 0.5, 2.5, …, 510.5 pixels, orders 0
+through 10 in steps of two, and zero regularization.
+Evaluate both fits on `angles=0:2:180` with `normalize_angular=true`.
+Use 1,000 whole-shot bootstrap draws and pointwise 95% percentile intervals.
+Use the two pilot windows 100–156.25 and 272.25–342.25 px². For the realistic
+source use the four line windows in Section 4.10 and a faint window
+at 37,700–39,000 px².
+
+#### Angular curves from one acquisition per model
+
+![Fitted and true angular densities with Poisson errors and shot-bootstrap intervals for the pilot half-plane, the realistic 4d line, a faint continuum window, and the realistic 5s line](figures/model-experiment-angular-windows.png)
+
+*Figure 22. Absolute densities above and unit-integral densities below.
+The dashed curves show physical source truth. The solid curves overlap
+for the two estimators wherever both are defined. Bars show one Poisson
+standard error and shading shows the pointwise 95% shot interval. The
+faint window's lower panel shows only the counts fit and its errors because
+the shot estimator's yield interval crossed zero. Vertical scales differ
+between panels.*
+
+The simulated pilot and realistic acquisitions produced 5,452 and 72,303
+recorded electrons, respectively. Across the seven windows and 91 angles,
+the two fits differed by at most $3.7\times10^{-12}$ electrons per steradian
+in absolute density and $1.1\times10^{-15}$ per steradian where both normalized
+curves were defined. Six-point quadrature over solid angle recovered the
+fitted yield in all seven windows and gave unit integral for each resolved
+shot-normalized curve. For these independent-Poisson
+acquisitions, the shot-to-Poisson standard-error ratio for the absolute curves
+ranged from 0.90 to 1.18 across all windows and angles. This is a comparison
+of two uncertainty estimates from the same events.
+
+In the pilot, the source contrasts $D_w(0^\circ)-D_w(180^\circ)$ were
+$-32.4$ and $+6.2$ electrons per steradian in the two windows. The fitted
+contrasts were $-43.5$ and $+23.0$. The fit recovered the sign change,
+with a larger magnitude in each window of this acquisition. The realistic
+fit retained the source's reflection symmetry and reproduced the broad
+angular minimum near $90^\circ$ in the $4d_{5/2}$ and $5s$ windows.
+The weak $5s$ curve had larger relative uncertainty and more structure
+than the physical curve in this acquisition.
+
+In the faint continuum window, the fitted yield was 184 electrons with
+a Poisson standard error of 175 electrons. The shot yield interval was
+approximately $[-204,562]$ electrons. Both methods returned similar
+absolute angular uncertainties, including at angles where the fitted
+density dipped below zero. The counts method's one-standard-error
+yield check permitted a normalized curve with large errors. The
+shot method's lower confidence limit suppressed the normalized curve
+and its interval. A barely positive integrated yield can therefore
+leave the normalized shape poorly constrained.
+
+#### Checks for repeated acquisitions
+
+1. Compare the central curves from the histogram and checkpoint built from
+   the same events. Their absolute densities should agree to numerical
+   precision with matching fit settings. Integrate with respect to
+   $d\Omega=2\pi\,d\mu$ over $-1\leq\mu\leq1$ to recover the fitted window
+   yield. Six-point Gauss–Legendre quadrature in $\mu$ is exact for the
+   fitted angular polynomials through order 10.
+2. In the pilot, compare the sign and magnitude of
+   $D_w(0^\circ)-D_w(180^\circ)$ with the input value. With order one as
+   the only odd term, this difference is $B_{w1}/(2\pi)$.
+   The realistic source and its even-order fit should give
+   $D_w(\theta)=D_w(180^\circ-\theta)$.
+3. Across independent repeated acquisitions, compare the reported standard
+   errors to the empirical scatter at each angle. To check pointwise
+   coverage, use the noiseless fitted angular curve from the independently
+   projected mean detector image as the sampling reference. Use the
+   continuous physical curve separately to measure the combined effect of
+   reconstruction bias and sampling uncertainty. For normalized curves,
+   report both the fraction of acquisitions with a defined interval and the
+   coverage among those acquisitions. Angles on one curve share the same
+   Legendre coefficients, so coverage uncertainty comes from independent
+   acquisitions. In brightness- or composition-correlated acquisitions,
+   compare independent-shot and moving-block intervals on the same runs.
+   Figure 22 shows single-acquisition checks. Estimating coverage with this
+   protocol would require an ensemble of independent acquisitions.
+
+### 4.14 Effect of limiting the angular fit to order four
+
+The realistic source has only orders 0, 2, and 4, while the fit in
+Section 4.13 also includes orders 6, 8, and 10. We refit the $4d_{5/2}$
+and $5s$ windows using only orders 0, 2, and 4. The comparison uses the same
+72,303 events from 160 shots, the same two energy windows, 512 radial
+samples, 256 Gaussian centers, a Gaussian width parameter of 1.6 pixels,
+and zero regularization. We selected the forward-matrix columns for orders
+0, 2, and 4 and factorized the resulting matrix for a new least-squares
+fit. Both fits used the same 1,000 bootstrap draws.
+
+![Angular densities from order-4 and order-10 fits for the 4d5/2 and 5s windows, compared with source truth and pointwise bootstrap intervals](figures/realistic-angular-l4-vs-l10.png)
+
+*Figure 23. The top panels show absolute angular density and the bottom
+panels show unit-integral shape. Shading shows pointwise 95% shot-bootstrap
+intervals. Each curve uses the same 91 angles from 0° to 180°.*
+
+| Window (px²) | Fitted yield, order 10 → 4 (electrons) | Absolute density RMSE, order 10 → 4 (electrons/sr) | Unit-integral shape RMSE, order 10 → 4 (sr⁻¹) | Shape RMSE reduction |
+| --- | ---: | ---: | ---: | ---: |
+| $4d_{5/2}$, 34,050–37,200 | 16,720.2 → 16,728.9 | 99.77 → 74.59 | 0.00552 → 0.00310 | 44% |
+| $5s$, 92,700–99,500 | 1,528.3 → 1,523.5 | 26.42 → 5.88 | 0.01851 → 0.00399 | 78% |
+
+RMSE here gives equal weight to each sampled angle. The fitted yields
+changed by less than 0.4%, so the main difference is in angle. The median
+pointwise bootstrap standard error of the unit-integral shape fell by 37%
+for $4d_{5/2}$ and 40% for $5s$. The corresponding Poisson errors also
+fell, by about 40% and 38%.
+
+| Window | Fitted $\beta_6$ | Fitted $\beta_8$ | Fitted $\beta_{10}$ |
+| --- | ---: | ---: | ---: |
+| $4d_{5/2}$ | +0.121 | +0.043 | +0.011 |
+| $5s$ | −0.039 | −0.377 | −0.306 |
+
+These coefficients come from the order-10 fit. Their source values are
+all zero. Higher-order Legendre polynomials oscillate with angle, and
+$P_\ell(1)=1$ means that all their coefficients contribute directly at
+0°. The large negative $\beta_8$ and $\beta_{10}$ in the $5s$ fit pull
+the unit-integral density at 0° down to 0.092 sr⁻¹. The order-4 refit
+raises it to 0.139 sr⁻¹, close to the source value of 0.148 sr⁻¹, and
+removes the shoulders near the axis. The smaller order-6 term in the
+$4d_{5/2}$ fit contributes to the visible excess near the poles.
+The order-4 fit re-estimates the lower-order coefficients, which still
+differ from the source. This comparison measures recovery and sampling
+uncertainty for one simulated acquisition. A comparison of repeated
+acquisitions and their mean-image fits would quantify how much of the
+spurious higher-order signal comes from noise and how much comes from
+systematic reconstruction error. The mean-image comparison below
+measures the systematic component for this source and detector model.
+
+### 4.15 Higher angular orders in the noiseless mean-image fit
+
+We projected the continuous source from Section 4.1 along the line of
+sight and integrated the projection over each unit detector pixel.
+The expected image corresponds to 160 shots and 72,000 electrons.
+Both fits use the Gaussian width, radial grid, energy windows, and zero
+regularization of Section 4.14. We refined the Gauss–Legendre quadrature
+from four to six nodes per pixel dimension, from 32 to 48 line-of-sight
+nodes per Gaussian line, and from 96 to 144 for the continuum. The
+largest change in any reported normalized curve was $2.6\times10^{-8}$
+sr⁻¹ across both windows and cutoffs. The results below use the finer
+quadrature.
+
+![Comparison of noisy and noiseless angular fits for the 4d5/2 and 5s windows, with separate panels for the contribution of orders 6, 8, and 10](figures/realistic-mean-angular-comparison.png)
+
+*Figure 24. The mean-image fits at orders 4 and 10 overlap with the
+source curve at this scale. The lower panels isolate the contributions
+of orders 6, 8, and 10 in the noisy and mean-image order-10 fits. The
+noisy curves use the same acquisition as Figure 23.*
+
+| Window | $\beta_6$, noisy → mean | $\beta_8$, noisy → mean | $\beta_{10}$, noisy → mean |
+| --- | ---: | ---: | ---: |
+| $4d_{5/2}$ | $+0.12075 \to -5.47\times10^{-8}$ | $+0.04278 \to +9.57\times10^{-6}$ | $+0.01061 \to +5.05\times10^{-5}$ |
+| $5s$ | $-0.03851 \to -7.01\times10^{-6}$ | $-0.37729 \to -6.01\times10^{-5}$ | $-0.30647 \to -2.38\times10^{-4}$ |
+
+To compare the combined amplitude across the whole sphere, take the RMS
+of the unit-integral density contributed by orders 6, 8, and 10.
+Legendre orthogonality gives
+
+$$
+\mathrm{RMS}_{6,8,10}
+=\frac{1}{4\pi}\sqrt{\sum_{\ell\in\{6,8,10\}}
+                        \frac{\beta_\ell^2}{2\ell+1}}.
+$$
+
+| Window | Noisy RMS (sr⁻¹) | Mean-image RMS (sr⁻¹) | Amplitude remaining |
+| --- | ---: | ---: | ---: |
+| $4d_{5/2}$ | $2.80\times10^{-3}$ | $8.96\times10^{-7}$ | 0.032% |
+| $5s$ | $9.06\times10^{-3}$ | $4.30\times10^{-6}$ | 0.047% |
+
+Against the continuous truth, the noiseless normalized shape RMSE over
+the 91 sampled angles was $4.47\times10^{-6}$ sr⁻¹ at order 4 and
+$4.66\times10^{-6}$ sr⁻¹ at order 10 for $4d_{5/2}$. For $5s$ the
+corresponding errors were $9.64\times10^{-6}$ and $1.24\times10^{-5}$
+sr⁻¹. The mean-image fit retains a small systematic residual. Its
+higher-order amplitude is less than 0.05% of the amplitude in the
+noisy fit in either window, so the visible ripples in this acquisition
+come predominantly from the inversion's response to counting
+fluctuations.
+
+### 4.16 Angular cutoff in the real 93 eV Xe acquisition
+
+We refit the corrected November 13 Xe checkpoint from Section 4.11 at
+$\ell_{\max}=2$ and $\ell_{\max}=4$. Both fits used the same 1,258,772
+events from 2,763 shots, quadrant geometry, the original one-based
+detector center $(477,474)$, and a 90° counterclockwise rotation. The
+bases used 512 radial samples, 256 Gaussian centers, a width parameter
+of 1.6 detector pixels, and zero regularization. We factorized the
+forward matrix for each cutoff using its corresponding Legendre columns.
+
+The fixed energy windows come from Section 4.10. Their fitted spectrum
+maxima in the real data were 32,761, 35,344, and 96,100 px² for
+$4d_{3/2}$, $4d_{5/2}$, and $5s$, respectively. The coefficients describe
+the full signal integrated within each window, including any underlying
+continuum. We used 5,000 matched moving-block bootstrap draws with a
+block length of 64 shots and Xoshiro seed 42. This is the working block
+length from the yield diagnostic in Section 4.11. The fitted curves
+from the checkpoint and its pooled histogram agreed numerically at
+each cutoff.
+
+![Real Xe angular densities for both fit cutoffs in the two 4d windows and the 5s window, with bootstrap intervals](figures/xe93-angular-l2-l4.png)
+
+*Figure 25. Absolute densities above and unit-integral densities below.
+Shading shows pointwise 95% moving-block bootstrap percentile intervals.
+Polar angles are measured from the polarization axis. The two fits
+give similar curves in all three windows.*
+
+![Window-integrated beta2 and beta4 estimates and 95% confidence intervals for the real 93 eV Xe acquisition](figures/xe93-betas-l2-l4.png)
+
+*Figure 26. The left panel compares $\beta_2$ from the two fits. The right
+panel shows $\beta_4$ from the order-4 fit. Error bars give the 95%
+moving-block bootstrap percentile intervals listed below.*
+
+| Peak and window (px²) | $\beta_2$, $\ell_{\max}=2$ | $\beta_2$, $\ell_{\max}=4$ | $\beta_4$, $\ell_{\max}=4$ |
+| --- | ---: | ---: | ---: |
+| $4d_{3/2}$, 31,200–34,050 | 0.1712 [0.1362, 0.2064] | 0.1637 [0.1186, 0.2038] | +0.0204 [−0.0322, +0.0786] |
+| $4d_{5/2}$, 34,050–37,200 | 0.2038 [0.1812, 0.2286] | 0.2071 [0.1834, 0.2356] | −0.0065 [−0.0380, +0.0190] |
+| $5s$, 92,700–99,500 | 0.6139 [0.5164, 0.7469] | 0.6075 [0.5070, 0.7407] | +0.0002 [−0.1374, +0.1529] |
+
+The paired difference $\beta_2^{(\ell_{\max}=4)}-
+\beta_2^{(\ell_{\max}=2)}$ was −0.0075 [−0.0318, +0.0133] for
+$4d_{3/2}$, +0.0033 [−0.0065, +0.0154] for $4d_{5/2}$, and
+−0.0064 [−0.0646, +0.0474] for $5s$. The paired intervals use the
+same resampled shots for both cutoffs and all include zero.
+
+All three $\beta_4$ intervals also include zero. The $4d_{5/2}$ window
+gives the tightest constraint. The wider $5s$ interval allows a larger
+fourth-order contribution despite the estimate being close to zero.
+Under the direct one-photon electric-dipole model, these results support
+using $\ell_{\max}=2$ for the three reported peak distributions. The
+intervals quantify sampling uncertainty for this run at fixed detector
+correction, center, basis settings, and energy windows.
 
 ## 5. Conclusions and scope
 

@@ -7,6 +7,7 @@ using SparseArrays: sparse
 using Statistics: std, quantile
 using ..Inversion: inverse_filter, validate_angular_orders
 using ..CountingErrors: window_integrals
+using ..AngularDistributions: requested_angles, angular_grid
 using ..MathUtils: detector_dimensions, axial_coordinates
 using ..ImageProcessing: fold_quadrants, rotation_turns, rotated_grid
 
@@ -194,7 +195,45 @@ function shot_memory_modes(resident_u, reuse_shot_work, budget, work, full_basis
     return resident, something(reuse_shot_work, cache <= available)
 end
 
-function window_summary(window, pooled, samples, confidence, keep)
+const ANGLE_BATCH_SIZE = 32
+
+function shot_angular_summary(grid, pooled, samples, yield_samples, valid, interval,
+                              normalize, resolved_yield)
+    density = transpose(grid.projection) * pooled
+    se = similar(density)
+    ci = Vector{Tuple{Float64,Float64}}(undef, length(density))
+    normalized = if normalize
+        (; density=fill(NaN, length(density)), se=fill(NaN, length(density)),
+           ci=fill((NaN, NaN), length(density)))
+    else
+        nothing
+    end
+    valid_draws = normalize && resolved_yield ? findall(valid) : Int[]
+    shape_draws = Vector{Float64}(undef, length(valid_draws))
+    if !isempty(valid_draws)
+        normalized.density .= density ./ first(pooled)
+    end
+    # Keep only one angle batch of draws in memory for the current window.
+    for first_angle in 1:ANGLE_BATCH_SIZE:length(density)
+        angles = first_angle:min(first_angle + ANGLE_BATCH_SIZE - 1, length(density))
+        draws = transpose(samples) * view(grid.projection, :, angles)
+        for (column, index) in enumerate(angles)
+            angle_draws = view(draws, :, column)
+            se[index] = std(angle_draws)
+            ci[index] = interval(angle_draws)
+            if !isempty(valid_draws)
+                for (i, draw) in enumerate(valid_draws)
+                    shape_draws[i] = angle_draws[draw] / yield_samples[draw]
+                end
+                normalized.se[index] = std(shape_draws)
+                normalized.ci[index] = interval(shape_draws)
+            end
+        end
+    end
+    return (; grid.angles, dN_dΩ=density, se, ci, normalized)
+end
+
+function window_summary(window, pooled, samples, confidence, keep; grid=nothing, normalize_angular=false)
     yield_samples = samples[1,:]
     valid = yield_samples .> 0
     tail = (1-confidence)/2
@@ -205,7 +244,8 @@ function window_summary(window, pooled, samples, confidence, keep)
     beta_draws[:,.!valid] .= NaN
     beta_se = fill(NaN,length(betas))
     beta_ci = fill((NaN,NaN),length(betas))
-    if pooled[1] > 0 && yield_ci[1] > 0 && count(valid) >= 2
+    resolved_yield = pooled[1] > 0 && yield_ci[1] > 0 && count(valid) >= 2
+    if resolved_yield
         for j in eachindex(betas)
             ratios = beta_draws[j,valid]
             beta_se[j] = std(ratios)
@@ -215,9 +255,13 @@ function window_summary(window, pooled, samples, confidence, keep)
     width = window[2]-window[1]
     yield_se = std(yield_samples)
     replicates = keep ? (; yield=yield_samples,betas=beta_draws) : nothing
-    return (; window,yield=pooled[1],yield_se,yield_ci,spectrum=pooled[1]/width,
-            spectrum_se=yield_se/width,betas,beta_se,beta_ci,valid_replicates=count(valid),
-            invalid_fraction=count(!,valid)/length(valid),replicates)
+    summary = (; window,yield=pooled[1],yield_se,yield_ci,spectrum=pooled[1]/width,
+               spectrum_se=yield_se/width,betas,beta_se,beta_ci,valid_replicates=count(valid),
+               invalid_fraction=count(!,valid)/length(valid),replicates)
+    isnothing(grid) && return summary
+    angular = shot_angular_summary(grid, pooled, samples, yield_samples, valid, interval,
+                                   normalize_angular, resolved_yield)
+    return (; summary..., angular)
 end
 
 function shot_analysis_settings(windows, alpha, reg, quadrant_filter, rotation, quarter_turns)
@@ -362,7 +406,7 @@ function pbasex_shot_yields(checkpoint; basis, windows, geometry=nothing, center
 end
 
 """
-    pbasex_shots(checkpoint; basis, windows, center=nothing, rotation=0, options...)
+    pbasex_shots(checkpoint; basis, windows, angles=nothing, options...)
 
 Estimate integrated electron yields and anisotropies from a schema-1 corrected
 event checkpoint with a whole-shot bootstrap.
@@ -371,6 +415,8 @@ event checkpoint with a whole-shot bootstrap.
 - `basis` is an existing HDF5 basis. Its geometry selects the folding convention.
   Supply `geometry` to require a matching basis.
 - `windows` gives energy intervals with E = alpha × squared detector radius.
+- `angles` gives polar angles in degrees from 0 to 180 after rotation.
+  Set `normalize_angular=true` to also estimate the unit-integral angular density.
 - `center` optionally overrides the stored center in unrotated one-based bins.
 - `rotation` rotates the histogram and center counterclockwise before folding,
   in degrees divisible by 90. The earlier `quarter_turns` keyword is also supported.
@@ -396,6 +442,9 @@ event checkpoint with a whole-shot bootstrap.
 # Returns
 Shot count, Legendre orders, bootstrap settings and a summary per window.
 Set `keep_replicates=true` to retain aligned yield and beta draws for contrasts.
+When angles are requested, each window's `angular` includes `angles`,
+`dN_dΩ`, pointwise standard errors (`se`) and percentile intervals (`ci`).
+If requested, `angular.normalized` contains `density`, `se` and `ci`.
 """
 function pbasex_shots(checkpoint; basis, windows, geometry=nothing, center=nothing, rotation=nothing, quarter_turns::Union{Int,Nothing}=nothing,
         alpha=1.0, reg=0.0, quadrant_filter=[1,1,1,1], shot_weights=nothing,
@@ -403,12 +452,14 @@ function pbasex_shots(checkpoint; basis, windows, geometry=nothing, center=nothi
         rng::AbstractRNG=default_rng(), keep_replicates=false, replicate_sink=nothing, window_batch::Int=1,
         basis_chunk_bytes::Int=64*1024^2, event_chunk::Int=65536,
         resident_u::Union{Bool,Nothing}=nothing, reuse_shot_work::Union{Bool,Nothing}=nothing,
-        memory_budget_bytes::Union{Int,Nothing}=nothing, project_shots::Bool=false)
+        memory_budget_bytes::Union{Int,Nothing}=nothing, project_shots::Bool=false,
+        angles=nothing, normalize_angular::Bool=false)
     replicates >= 2 && 0 < confidence < 1 && min(block_length,window_batch,basis_chunk_bytes,event_chunk)>0 ||
         throw(ArgumentError("Invalid bootstrap or chunk settings"))
     isnothing(memory_budget_bytes) || memory_budget_bytes >= 0 ||
         throw(ArgumentError("memory_budget_bytes must be nonnegative"))
     limits, filter, turns = shot_analysis_settings(windows, alpha, reg, quadrant_filter, rotation, quarter_turns)
+    polar_angles = requested_angles(angles, limits, normalize_angular)
     seed = rand(rng,UInt64)
     h5open(checkpoint,"r") do file
         layout = checkpoint_layout(file,turns,center)
@@ -428,6 +479,7 @@ function pbasex_shots(checkpoint; basis, windows, geometry=nothing, center=nothi
             (; U, S, orders, pixels, lookup, fraction) = fit
             basis_geometry = fit.geometry
             nl = length(orders)
+            grid = angular_grid(polar_angles, orders, Float64)
             # Julia pixel rows are contiguous in native and CPBASEX files.
             columns = max(1,basis_chunk_bytes ÷ (8*pixels))
             load_u, cache_shots = if length(limits) > window_batch &&
@@ -452,6 +504,12 @@ function pbasex_shots(checkpoint; basis, windows, geometry=nothing, center=nothi
                 end
                 if keep_replicates
                     work += 8 * Int128(replicates) * nl * length(limits)
+                end
+                if !isnothing(grid)
+                    angle_count = Int128(length(grid.angles))
+                    output_values = normalize_angular ? 8 : 4
+                    work += 8 * (output_values * angle_count * length(limits) +
+                                 Int128(replicates) * (min(angle_count, ANGLE_BATCH_SIZE) + 4))
                 end
                 budget = isnothing(memory_budget_bytes) ? 2 * Int128(Sys.free_memory()) ÷ 3 : memory_budget_bytes
                 shot_memory_modes(resident_u, reuse_shot_work, budget, work, column_bytes * length(S),
@@ -483,7 +541,8 @@ function pbasex_shots(checkpoint; basis, windows, geometry=nothing, center=nothi
                 for (i,w) in enumerate(batch)
                     rows = (i-1)*nl+1:i*nl
                     summary = window_summary(Tuple(w),view(pooled,rows),view(samples,rows,:),
-                                             confidence,keep_replicates || !isnothing(replicate_sink))
+                                             confidence,keep_replicates || !isnothing(replicate_sink);
+                                             grid, normalize_angular)
                     if !isnothing(replicate_sink)
                         replicate_sink(first_window+i-1,summary.replicates)
                         keep_replicates || (summary=merge(summary,(replicates=nothing,)))
