@@ -1252,7 +1252,58 @@ differ from the source. This comparison measures recovery and sampling
 uncertainty for one simulated acquisition. A comparison of repeated
 acquisitions and their mean-image fits would quantify how much of the
 spurious higher-order signal comes from noise and how much comes from
-systematic reconstruction error.
+systematic reconstruction error. The mean-image comparison below
+measures the systematic component for this source and detector model.
+
+### 4.15 Higher angular orders in the noiseless mean-image fit
+
+We projected the continuous source from Section 4.1 along the line of
+sight and integrated the projection over each unit detector pixel.
+The expected image corresponds to 160 shots and 72,000 electrons.
+Both fits use the Gaussian width, radial grid, energy windows, and zero
+regularization of Section 4.14. We refined the Gauss–Legendre quadrature
+from four to six nodes per pixel dimension, from 32 to 48 line-of-sight
+nodes per Gaussian line, and from 96 to 144 for the continuum. The
+largest change in any reported normalized curve was $2.6\times10^{-8}$
+sr⁻¹ across both windows and cutoffs. The results below use the finer
+quadrature.
+
+![Comparison of noisy and noiseless angular fits for the 4d5/2 and 5s windows, with separate panels for the contribution of orders 6, 8, and 10](figures/realistic-mean-angular-comparison.png)
+
+*Figure 24. The mean-image fits at orders 4 and 10 overlap with the
+source curve at this scale. The lower panels isolate the contributions
+of orders 6, 8, and 10 in the noisy and mean-image order-10 fits. The
+noisy curves use the same acquisition as Figure 23.*
+
+| Window | $\beta_6$, noisy → mean | $\beta_8$, noisy → mean | $\beta_{10}$, noisy → mean |
+| --- | ---: | ---: | ---: |
+| $4d_{5/2}$ | $+0.12075 \to -5.47\times10^{-8}$ | $+0.04278 \to +9.57\times10^{-6}$ | $+0.01061 \to +5.05\times10^{-5}$ |
+| $5s$ | $-0.03851 \to -7.01\times10^{-6}$ | $-0.37729 \to -6.01\times10^{-5}$ | $-0.30647 \to -2.38\times10^{-4}$ |
+
+To compare the combined amplitude across the whole sphere, take the RMS
+of the unit-integral density contributed by orders 6, 8, and 10.
+Legendre orthogonality gives
+
+$$
+\mathrm{RMS}_{6,8,10}
+=\frac{1}{4\pi}\sqrt{\sum_{\ell\in\{6,8,10\}}
+                        \frac{\beta_\ell^2}{2\ell+1}}.
+$$
+
+| Window | Noisy RMS (sr⁻¹) | Mean-image RMS (sr⁻¹) | Amplitude remaining |
+| --- | ---: | ---: | ---: |
+| $4d_{5/2}$ | $2.80\times10^{-3}$ | $8.96\times10^{-7}$ | 0.032% |
+| $5s$ | $9.06\times10^{-3}$ | $4.30\times10^{-6}$ | 0.047% |
+
+Against the continuous truth, the noiseless normalized shape RMSE over
+the 91 sampled angles was $4.47\times10^{-6}$ sr⁻¹ at order 4 and
+$4.66\times10^{-6}$ sr⁻¹ at order 10 for $4d_{5/2}$. For $5s$ the
+corresponding errors were $9.64\times10^{-6}$ and $1.24\times10^{-5}$
+sr⁻¹. The mean-image fit retains a small systematic residual. Its
+higher-order amplitude is less than 0.05% of the amplitude in the
+noisy fit in either window, so the visible ripples in this acquisition
+come predominantly from the inversion's response to counting
+fluctuations.
 
 ## 5. Conclusions and scope
 
