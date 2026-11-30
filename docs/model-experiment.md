@@ -1206,6 +1206,54 @@ leave the normalized shape poorly constrained.
    Figure 22 shows single-acquisition checks. Estimating coverage with this
    protocol would require an ensemble of independent acquisitions.
 
+### 4.14 Effect of limiting the angular fit to order four
+
+The realistic source has only orders 0, 2, and 4, while the fit in
+Section 4.13 also includes orders 6, 8, and 10. We refit the $4d_{5/2}$
+and $5s$ windows using only orders 0, 2, and 4. The comparison uses the same
+72,303 events from 160 shots, the same two energy windows, 512 radial
+samples, 256 Gaussian centers, a Gaussian width parameter of 1.6 pixels,
+and zero regularization. We selected the forward-matrix columns for orders
+0, 2, and 4 and factorized the resulting matrix for a new least-squares
+fit. Both fits used the same 1,000 bootstrap draws.
+
+![Angular densities from order-4 and order-10 fits for the 4d5/2 and 5s windows, compared with source truth and pointwise bootstrap intervals](figures/realistic-angular-l4-vs-l10.png)
+
+*Figure 23. The top panels show absolute angular density and the bottom
+panels show unit-integral shape. Shading shows pointwise 95% shot-bootstrap
+intervals. Each curve uses the same 91 angles from 0° to 180°.*
+
+| Window (px²) | Fitted yield, order 10 → 4 (electrons) | Absolute density RMSE, order 10 → 4 (electrons/sr) | Unit-integral shape RMSE, order 10 → 4 (sr⁻¹) | Shape RMSE reduction |
+| --- | ---: | ---: | ---: | ---: |
+| $4d_{5/2}$, 34,050–37,200 | 16,720.2 → 16,728.9 | 99.77 → 74.59 | 0.00552 → 0.00310 | 44% |
+| $5s$, 92,700–99,500 | 1,528.3 → 1,523.5 | 26.42 → 5.88 | 0.01851 → 0.00399 | 78% |
+
+RMSE here gives equal weight to each sampled angle. The fitted yields
+changed by less than 0.4%, so the main difference is in angle. The median
+pointwise bootstrap standard error of the unit-integral shape fell by 37%
+for $4d_{5/2}$ and 40% for $5s$. The corresponding Poisson errors also
+fell, by about 40% and 38%.
+
+| Window | Fitted $\beta_6$ | Fitted $\beta_8$ | Fitted $\beta_{10}$ |
+| --- | ---: | ---: | ---: |
+| $4d_{5/2}$ | +0.121 | +0.043 | +0.011 |
+| $5s$ | −0.039 | −0.377 | −0.306 |
+
+These coefficients come from the order-10 fit. Their source values are
+all zero. Higher-order Legendre polynomials oscillate with angle, and
+$P_\ell(1)=1$ means that all their coefficients contribute directly at
+0°. The large negative $\beta_8$ and $\beta_{10}$ in the $5s$ fit pull
+the unit-integral density at 0° down to 0.092 sr⁻¹. The order-4 refit
+raises it to 0.139 sr⁻¹, close to the source value of 0.148 sr⁻¹, and
+removes the shoulders near the axis. The smaller order-6 term in the
+$4d_{5/2}$ fit contributes to the visible excess near the poles.
+The order-4 fit re-estimates the lower-order coefficients, which still
+differ from the source. This comparison measures recovery and sampling
+uncertainty for one simulated acquisition. A comparison of repeated
+acquisitions and their mean-image fits would quantify how much of the
+spurious higher-order signal comes from noise and how much comes from
+systematic reconstruction error.
+
 ## 5. Conclusions and scope
 
 The pilot supports Poisson propagation under independent Poisson
