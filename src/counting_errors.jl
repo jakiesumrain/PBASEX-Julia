@@ -1,6 +1,7 @@
 module CountingErrors
 
-using LinearAlgebra: mul!, norm
+using LinearAlgebra: dot, mul!, norm, tr
+using ..AngularDistributions: angular_grid
 
 # Integral of each piecewise-linear interpolation function over the window.
 function window_integrals(energy::Vector{T}, window) where T
@@ -27,7 +28,7 @@ function window_integrals!(integrals, energy::Vector{T}, window) where T
 end
 
 function summarize_counting_errors(result, basis, singular_filter, count_variance, alpha, windows;
-                                   native_errors=true)
+                                   native_errors=true, polar_angles=nothing, normalize_angular=false)
     T = eltype(result.E)
     if !isempty(windows) && !all(>(zero(T)), diff(result.E))
         throw(ArgumentError("Peak integration requires a strictly increasing energy grid"))
@@ -41,7 +42,9 @@ function summarize_counting_errors(result, basis, singular_filter, count_varianc
     else
         nothing, nothing
     end
-    peaks = window_counting_errors(result, basis, singular_filter, folded_se, energy_basis, windows)
+    grid = angular_grid(polar_angles, result.legendre_orders, T)
+    peaks = window_counting_errors(result, basis, singular_filter, folded_se, energy_basis, windows,
+                                   grid, normalize_angular)
     return (; result, spectrum_se, peaks, beta_se, windows=peaks, legendre_orders=result.legendre_orders)
 end
 
@@ -73,12 +76,15 @@ function native_counting_errors(result, basis, singular_filter, folded_se, energ
     return spectrum_se, beta_se
 end
 
-function window_counting_errors(result, basis, singular_filter, folded_se, energy_basis, windows)
+function window_counting_errors(result, basis, singular_filter, folded_se, energy_basis, windows,
+                                grid, normalize_angular)
     T = eltype(result.E)
     peak_type = NamedTuple{(:window, :yield, :yield_se, :betas, :beta_se, :spectrum, :spectrum_se),
                            Tuple{Tuple{T,T},T,T,Vector{T},Vector{T},T,T}}
     peaks = similar(windows, peak_type)
     isempty(windows) && return peaks
+    angular_results = isnothing(grid) ? nothing : similar(windows, NamedTuple)
+    angular_scratch = isnothing(grid) ? nothing : similar(folded_se)
     radial_count, energy_count = size(energy_basis)
     order_count = size(result.coefficients, 2)
     batch_size = min(8, length(windows))
@@ -113,6 +119,13 @@ function window_counting_errors(result, basis, singular_filter, folded_se, energ
             yield = yields[1, column]
             isotropic = view(response, :, column)
             yield_se = norm(isotropic)
+            window_index = first_window + column - 1
+            if !isnothing(angular_results)
+                # The beta errors below modify these component responses in place.
+                window_response = view(response, :, column:count:order_count*count)
+                angular_results[window_index] = count_angular_summary(grid, view(yields, :, column),
+                    window_response, angular_scratch, normalize_angular, yield > yield_se)
+            end
             betas = iszero(yield) ? fill(T(NaN), order_count-1) : yields[2:end, column] ./ yield
             beta_se = fill(T(NaN), length(betas))
             if yield > yield_se
@@ -124,11 +137,57 @@ function window_counting_errors(result, basis, singular_filter, folded_se, energ
                 end
             end
             width = window[2] - window[1]
-            peaks[first_window + column - 1] =
+            peaks[window_index] =
                 (; window, yield, yield_se, betas, beta_se, spectrum=yield/width, spectrum_se=yield_se/width)
         end
     end
-    return peaks
+    isnothing(angular_results) && return peaks
+    return map((peak, angular) -> (; peak..., angular), peaks, angular_results)
+end
+
+function count_angular_summary(grid, components, responses, detector_scratch, normalize, resolved_yield)
+    # The column weights already contain the square root of each pixel variance.
+    covariance = transpose(responses) * responses
+    density = transpose(grid.projection) * components
+    scratch = similar(components)
+    covariance_scale = tr(covariance)
+    roundoff = 16 * eps(eltype(density)) * covariance_scale
+    function propagated_se(direction)
+        iszero(covariance_scale) && return zero(covariance_scale)
+        mul!(scratch, covariance, direction)
+        variance = dot(direction, scratch)
+        if variance <= roundoff * dot(direction, direction)
+            # A near-zero quadratic form can lose precision in the Gram matrix.
+            # Combine the original responses before squaring in that case.
+            mul!(detector_scratch, responses, direction)
+            return norm(detector_scratch)
+        end
+        return sqrt(variance)
+    end
+    se = map(propagated_se, eachcol(grid.projection))
+    normalized = if normalize
+        shape = fill(eltype(density)(NaN), length(density))
+        shape_se = similar(shape)
+        if resolved_yield
+            yield = first(components)
+            shape .= density ./ yield
+            gradient = similar(components)
+            for (index, projection) in enumerate(eachcol(grid.projection))
+                gradient .= projection ./ yield
+                # The derivative with respect to the isotropic yield has only
+                # the non-isotropic contribution, even for an order-zero fit.
+                gradient[1] = -dot(view(projection, 2:length(projection)),
+                                   view(components, 2:length(components))) / yield / yield
+                shape_se[index] = propagated_se(gradient)
+            end
+        else
+            fill!(shape_se, eltype(shape)(NaN))
+        end
+        (; density=shape, se=shape_se)
+    else
+        nothing
+    end
+    return (; grid.angles, dN_dΩ=density, se, normalized)
 end
 
 # Subtract the shared numerator/denominator noise before taking the norm.

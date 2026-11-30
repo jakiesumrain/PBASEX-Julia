@@ -42,25 +42,40 @@ end
             end
             target_fit = pbasex(mean_image; options...)
             components = peak_components(target_fit)
+            angles = [0, 60, 90, 180]
+            angular_projection = [leg(order, cosd(angle)) / (4π) for angle in angles, order in orders]
+            angular_target = angular_projection * components
             target = [target_fit.IE[2:end]; components[1]; components[2:end] ./ components[1];
-                      vec(target_fit.betas[2:end, :])]
+                      vec(target_fit.betas[2:end, :]); angular_target; angular_target ./ first(components)]
             replicates = 1000
             estimates = zeros(length(target), replicates)
             errors = similar(estimates)
             for trial in 1:replicates
                 counts = poisson_draw.(Ref(rng), mean_image)
-                analysis = pbasex_counts(counts; options..., peak_windows=[window])
+                analysis = pbasex_counts(counts; options..., peak_windows=[window],
+                                         angles, normalize_angular=true)
                 peak = only(analysis.peaks)
+                angular = peak.angular
                 estimates[:, trial] = [analysis.result.IE[2:end]; peak.yield; peak.betas;
-                                       vec(analysis.result.betas[2:end, :])]
+                                       vec(analysis.result.betas[2:end, :]); angular.dN_dΩ;
+                                       angular.normalized.density]
                 errors[:, trial] = [analysis.spectrum_se[2:end]; peak.yield_se; peak.beta_se;
-                                    vec(analysis.beta_se[2:end, :])]
+                                    vec(analysis.beta_se[2:end, :]); angular.se; angular.normalized.se]
                 if trial == 1
                     ordinary = pbasex(Float64.(counts); options...)
                     @test ordinary.IE ≈ analysis.result.IE
                     expected = peak_components(ordinary)
                     @test peak.yield ≈ expected[1]
                     @test peak.betas ≈ expected[2:end] ./ expected[1]
+                    @test angular.angles == angles
+                    @test angular.dN_dΩ ≈ angular_projection * expected
+                    @test angular.normalized.density ≈ angular.dN_dΩ ./ peak.yield
+                    @test 4π * (angular.dN_dΩ[1] + 4 * angular.dN_dΩ[3] + angular.dN_dΩ[4]) / 6 ≈ peak.yield
+                    if geometry === :quadrant
+                        @test angular.dN_dΩ[1] ≈ angular.dN_dΩ[4]
+                    else
+                        @test 2π * (angular.dN_dΩ[1] - angular.dN_dΩ[4]) ≈ expected[2]
+                    end
                     @test iszero(analysis.spectrum_se[1])
                     without_windows = pbasex_counts(counts; options...)
                     @test isequal(without_windows.beta_se, analysis.beta_se)
@@ -91,21 +106,32 @@ end
                 @test all(isapprox.(batched.betas, single.betas; nans=true))
                 @test all(isapprox.(batched.beta_se, single.beta_se; nans=true))
             end
-            zero_fit = pbasex_counts(empty_image; options..., peak_windows=[window, (0, 2)])
+            zero_fit = pbasex_counts(empty_image; options..., peak_windows=[window, (0, 2)],
+                                     angles, normalize_angular=true)
             @test all(iszero, zero_fit.spectrum_se)
             @test all(isnan, zero_fit.beta_se)
             @test length(zero_fit.peaks) == 2
             @test all(isnan, zero_fit.peaks[1].beta_se)
+            @test all(iszero, zero_fit.peaks[1].angular.dN_dΩ)
+            @test all(iszero, zero_fit.peaks[1].angular.se)
+            @test all(isnan, zero_fit.peaks[1].angular.normalized.density)
+            @test all(isnan, zero_fit.peaks[1].angular.normalized.se)
+            @test !hasproperty(first(dense.windows), :angular)
             @test isempty(pbasex_counts(empty_image; options...).peaks)
             @test_throws ArgumentError pbasex_counts(mean_image; options...)
             @test_throws ArgumentError pbasex_counts(empty_image; options..., peak_windows=[(-1, 2)])
+            @test_throws ArgumentError pbasex_counts(empty_image; options..., angles)
+            @test_throws ArgumentError pbasex_counts(empty_image; options..., windows=[window], angles=[])
+            @test_throws ArgumentError pbasex_counts(empty_image; options..., windows=[window], angles=[180.1])
+            @test_throws ArgumentError pbasex_counts(empty_image; options..., windows=[window], normalize_angular=true)
             # An image with one occupied pixel has a single noise source.
             # Its propagated spectrum SE equals |IE| / sqrt(n), even when
             # the quadrant fold reads that same pixel more than once.
             for location in ((6, 6), (4, 6), (6, 4), (4, 5), (4, 1))
                 isolated = copy(empty_image)
                 isolated[location...] = 25
-                single = pbasex_counts(isolated; options..., windows=dense_windows)
+                single = pbasex_counts(isolated; options..., windows=dense_windows,
+                                       angles, normalize_angular=true)
                 @test single.spectrum_se ≈ abs.(single.result.IE) ./ 5
                 # With one source of noise its scale cancels from every ratio.
                 reliable = single.result.IE .> single.spectrum_se
@@ -113,8 +139,10 @@ end
                 @test all(isnan, single.beta_se[.!reliable, :])
                 for peak in single.windows
                     @test peak.yield_se ≈ abs(peak.yield) / 5 atol=1e-12
+                    @test peak.angular.se ≈ abs.(peak.angular.dN_dΩ) ./ 5 atol=1e-12
                     if peak.yield > peak.yield_se
                         @test all(abs.(peak.beta_se) .< 1e-10)
+                        @test all(abs.(peak.angular.normalized.se) .< 1e-10)
                     end
                 end
             end

@@ -143,6 +143,61 @@ binned outputs live in `analysis.windows`; `analysis.result.E`,
 `analysis.result.IE`, `analysis.spectrum_se`, and `analysis.beta_se` always
 refer to the native samples.
 
+### Angular distributions in an energy interval
+
+Pass `angles` with one or more energy `windows` to either uncertainty function.
+Angles are in degrees in `[0, 180]` and are measured from the positive symmetry
+axis after applying `rotation`. The output follows the requested angle order.
+Both functions reuse the same fitted components for all angles and windows.
+
+```julia
+using PBASEX, Random
+
+settings = (; basis=basis_path, geometry=:half_plane, center=(column, row),
+              rotation=90, windows=[(Ea, Eb)], angles=0:2:180,
+              normalize_angular=true)
+
+counts_fit = pbasex_counts(counts; settings..., make_images=false, native_errors=false)
+shots_fit = pbasex_shots(checkpoint_path; settings..., rng=Xoshiro(42))
+
+counts_curve = only(counts_fit.windows).angular
+shots_curve = only(shots_fit.windows).angular
+theta = counts_curve.angles
+counts_curve.dN_dΩ, counts_curve.se
+shots_curve.dN_dΩ, shots_curve.se, shots_curve.ci
+shots_curve.normalized.density, shots_curve.normalized.se, shots_curve.normalized.ci
+```
+
+The example uses the same unrotated corrected events, with one histogram bin
+per detector pixel and unit shot weights. For a finer histogram, adjust
+`alpha` as described in the [shot guide](shot-uncertainties.md#choose-settings-for-an-experimental-run).
+Quadrant fits give symmetric curves around $90^\circ$. Half-plane fits can
+retain odd Legendre orders and distinguish the two axial directions.
+
+| Field | Meaning |
+| --- | --- |
+| `angular.dN_dΩ`, `angular.se` | Fitted angular density and pointwise standard error in detected electrons per steradian for unit event weights. Shot weights scale the absolute density and its uncertainty. |
+| `angular.ci` | Shot-bootstrap percentile interval `(lower, upper)` at each angle using `confidence`. The counts result reports standard errors. |
+| `angular.normalized` | Optional unit-integral density per steradian with `density` and `se`, plus `ci` for shots. Defaults to `nothing`. |
+
+The absolute angular density integrates over solid angle to the fitted window
+yield. To plot counts per radian of polar angle, multiply the absolute curve
+and its errors by $2\pi\sin\theta$ at each angle. Multiply by $\pi/180$ as
+well for counts per degree. Angular densities are evaluated at points. An
+angular bin yield requires integration over that bin's solid angle.
+
+The absolute curve uses the fitted Legendre components directly. It can
+remain finite when the beta ratios are unresolved, and the fit can give
+signed values. The normalized density and its uncertainties are `NaN`
+when the yield fails the same test used for reporting beta uncertainties.
+For counts this requires the yield to exceed its Poisson standard error.
+For shots the pooled yield and lower yield interval endpoint must be
+positive, with at least two positive-yield draws. The absolute shot
+intervals use all draws, and normalized intervals use positive-yield
+draws. Both are pointwise intervals. Nearby angles share coefficients,
+so the intervals do not give simultaneous coverage for the whole curve.
+[Derivation of the angular density and its uncertainty](uncertainty-derivation.md#7-angular-distributions-over-an-energy-interval)
+
 ### Count statistics
 
 This entry point assumes independent Poisson counts in the supplied pixels,

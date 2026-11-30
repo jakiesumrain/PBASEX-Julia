@@ -6,6 +6,7 @@ using ..PBASEXTypes: BASISData, PBASEXResult, basis_grid
 using ..ImageProcessing: fold_quadrants, resize_folded_quadrant, unfold_quadrant,
                          fold_half_plane, unfold_half_plane, quadrant_sum, rotation_turns, rotated_grid
 using ..CountingErrors: summarize_counting_errors
+using ..AngularDistributions: requested_angles
 using ..MathUtils: detector_dimensions, axial_coordinates
 
 export pbasex, pbasex_counts
@@ -43,7 +44,7 @@ function pbasex(image::AbstractMatrix{T};
 end
 
 """
-    pbasex_counts(image; basis, geometry=:quadrant, windows=(), center=nothing, rotation=0, options...)
+    pbasex_counts(image; basis, geometry=:quadrant, windows=(), angles=nothing, options...)
 
 Fit raw detector counts and propagate independent Poisson counting noise.
 
@@ -58,6 +59,9 @@ Fit raw detector counts and propagate independent Poisson counting noise.
   pairs give uniform bins. One inversion serves all requested windows.
 - Set `native_errors=false` to compute uncertainty only for the requested
   windows. The returned `spectrum_se` and `beta_se` fields are then `nothing`.
+- With energy windows, pass `angles` in degrees from 0 to 180, measured from
+  the positive symmetry axis after rotation. Set `normalize_angular=true`
+  to also estimate the unit-integral angular density.
 - `basis`, `geometry` and fit options follow `pbasex`. Use a fixed center and
   the original counts before interpolation, subtraction or intensity scaling.
 
@@ -71,10 +75,15 @@ contains `window`, `yield`, `yield_se`, `spectrum`, `spectrum_se`, `betas`, and
 `legendre_orders[2:end]`. The older `peak_windows` keyword and `peaks` field
 remain available. A yield within one standard error
 of zero or below gives undefined symmetric beta error bars (`NaN`).
+When angles are requested, each window also has `angular.angles`,
+`angular.dN_dΩ` and `angular.se`. The latter two are the fitted electrons
+per steradian and their pointwise standard errors. If requested,
+`angular.normalized` contains the unit-integral `density` and its `se`.
 """
 function pbasex_counts(image::AbstractMatrix{<:Real}; basis::AbstractString,
                        geometry=:quadrant, windows=nothing, peak_windows=nothing,
-                       center=nothing, rotation=0, native_errors::Bool=true, options...)
+                       center=nothing, rotation=0, native_errors::Bool=true,
+                       angles=nothing, normalize_angular::Bool=false, options...)
     all(n -> isfinite(n) && n >= 0 && isinteger(n), image) ||
         throw(ArgumentError("Counting errors require finite nonnegative raw integer counts"))
     isnothing(get(options, :weights, nothing)) ||
@@ -82,17 +91,19 @@ function pbasex_counts(image::AbstractMatrix{<:Real}; basis::AbstractString,
     counts = eltype(image) <: AbstractFloat ? image : Float64.(image)
     !isnothing(windows) && !isnothing(peak_windows) &&
         throw(ArgumentError("Specify only one of windows and peak_windows"))
+    limits = collect(something(windows, peak_windows, ()))
+    polar_angles = requested_angles(angles, limits, normalize_angular)
     rows, cols = size(counts)
     original_center = something(center, (cols ÷ 2 + 1, rows ÷ 2 + 1))
     turns = rotation_turns(rotation)
     grid = rotated_grid(size(counts), original_center, turns)
     oriented_counts = iszero(turns) ? counts : rotl90(counts, turns)
-    return fit_projection(oriented_counts, basis, geometry, (; options..., grid.center),
-                          collect(something(windows, peak_windows, ())); native_errors)
+    return fit_projection(oriented_counts, basis, geometry, (; options..., grid.center), limits;
+                          native_errors, polar_angles, normalize_angular)
 end
 
 function fit_projection(image::AbstractMatrix{T}, basis, geometry, options, windows;
-                        native_errors=true) where T
+                        native_errors=true, polar_angles=nothing, normalize_angular=false) where T
     fit_input = pre_process_image(image, basis, options, geometry; counting=!isnothing(windows))
     basis_data = BASISData{T}(basis; fit_input.basis_options..., fit_input.make_images)
     detector_coordinates, radial_centers, legendre_orders = basis_data.x, basis_data.k, basis_data.l
@@ -144,7 +155,7 @@ function fit_projection(image::AbstractMatrix{T}, basis, geometry, options, wind
     isnothing(windows) && return result
     return summarize_counting_errors(result, basis_data, singular_value_filter,
                                      fit_input.count_variance, fit_input.energy_scale, windows;
-                                     native_errors)
+                                     native_errors, polar_angles, normalize_angular)
 end
 
 mirror_quadrant(pixels) = unfold_quadrant(pixels; quadrant_count=1)

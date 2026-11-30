@@ -216,6 +216,7 @@ the [checkpoint schema and memory controls](counting-errors.md#shot-resolved-unc
 | Keyword | Meaning |
 | --- | --- |
 | `windows` | Required. Supply one or more `(low, high)` pairs within the native energy range in the units of `alpha`. Windows can overlap and their limits can lie between samples. Results follow input order. |
+| `angles`, `normalize_angular` | To report angular densities, supply polar angles in degrees from 0 to 180 with respect to the positive axis after rotation. Set `normalize_angular=true` to also report a unit-integral density. |
 | `alpha`, `reg` | Default to 1 and 0. For shots, `alpha` is energy per squared **detector pixel**. For counts, it is energy per squared **histogram bin**. If the checkpoint has $d$ bins per detector pixel, use `alpha_counts = alpha_shots / d^2` for its pooled histogram. Use the same regularization in both fits. |
 | `geometry`, `quadrant_filter` | Shots infer geometry from the basis. Counts default to `:quadrant`. Set `geometry=:half_plane` in shared settings for half-plane fits. Four entries select top-right, top-left, bottom-left and bottom-right **after** rotation. The default selects all four. |
 | `replicates`, `confidence`, `rng` | Defaults are 1000 draws, 0.95 and Julia's default RNG. Supply `rng=Xoshiro(42)` for reproducible draws. Increasing the number of draws reduces Monte Carlo variation in estimated SEs and percentiles. |
@@ -240,6 +241,12 @@ error bars plot the two endpoints of `yield_ci` or `beta_ci[j]`. To plot a
 spectrum interval, divide both yield endpoints by the window width.
 `valid_replicates` counts positive-yield draws and `invalid_fraction`
 reports the fraction with undefined beta.
+
+If `angles` is supplied, `analysis.windows[i].angular` gives the fitted
+density per steradian, its pointwise standard errors and percentile
+intervals. Each angle uses the joint Legendre components from the same
+bootstrap draw. The routine evaluates angles in batches and summarizes
+them even with `keep_replicates=false`. [Angular distribution example and output fields](counting-errors.md#angular-distributions-in-an-energy-interval)
 
 ### Per-shot fitted yields in acquisition order
 

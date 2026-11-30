@@ -1,5 +1,28 @@
 using Random: Xoshiro
-using Statistics: std, mean
+using Statistics: std, mean, quantile
+
+@testset "Angular summaries at weak yield" begin
+    # Negative and zero fitted yields still give finite linear distributions.
+    grid = PBASEX.AngularDistributions.angular_grid([0.0, 90.0, 180.0], [0, 1], Float64)
+    samples = [-1.0 0.0 1.0 2.0; 2.0 0.0 1.0 -1.0]
+    summary = PBASEX.ShotUncertainties.window_summary((1, 2), [1.0, 0.5], samples, 0.95, false;
+                                                      grid, normalize_angular=true)
+    @test summary.valid_replicates == 2
+    @test summary.angular.dN_dΩ ≈ [1.5, 1.0, 0.5] ./ (4π)
+    forward_draws = [1.0, 0.0, 2.0, 1.0] ./ (4π)
+    @test summary.angular.se[1] ≈ std(forward_draws)
+    @test collect(summary.angular.ci[1]) ≈ quantile(forward_draws, [0.025, 0.975])
+    @test all(isnan, summary.angular.normalized.density)
+    @test all(isnan, summary.angular.normalized.se)
+    @test all(interval -> all(isnan, interval), summary.angular.normalized.ci)
+
+    isotropic = PBASEX.AngularDistributions.angular_grid([0.0, 90.0, 180.0], [0], Float64)
+    iso = PBASEX.ShotUncertainties.window_summary((1, 2), [12.0], reshape([10.0, 14.0], 1, :),
+                                                 0.95, false; grid=isotropic, normalize_angular=true)
+    @test iso.angular.dN_dΩ ≈ fill(12 / (4π), 3)
+    @test iso.angular.normalized.density ≈ fill(1 / (4π), 3)
+    @test iso.angular.normalized.se ≈ zeros(3) atol=1e-14
+end
 
 @testset "Shot memory policy" begin
     choose(resident, cache, budget) =
@@ -101,7 +124,8 @@ end
             counts[min(floor(Int,y)+1,9),min(floor(Int,x)+1,9)] += 1
         end
         images = rotl90.(images)
-        windows = [(1.,9.),(4.,16.),(1.,9.)]
+        windows = [(1.05,8.95),(4.,16.),(1.05,8.95)]
+        angles = 0:5:180
         for geometry in (:quadrant,:half_plane)
             basis = joinpath(dir,string(geometry)*".h5")
             options = (; basis,geometry,center=(5,6),quadrant_filter=[1,1,1,0],
@@ -112,10 +136,14 @@ end
             function components(image,w)
                 fit = pbasex(image;options...)
                 angular = (data.frk' * fit.coefficients) .* (data.x ./ 2)
-                # Endpoints coincide with native samples in this fixture.
-                idx = findall(e -> w[1]<=e<=w[2],fit.E)
-                return vec(sum((angular[idx[1:end-1],:] + angular[idx[2:end],:]) .*
-                               (diff(fit.E[idx]) ./ 2);dims=1))
+                energy = [w[1]; filter(e -> w[1] < e < w[2], fit.E); w[2]]
+                profiles = map(energy) do e
+                    i = min(searchsortedlast(fit.E, e), length(fit.E) - 1)
+                    t = (e - fit.E[i]) / (fit.E[i + 1] - fit.E[i])
+                    return (1 - t) .* angular[i, :] + t .* angular[i + 1, :]
+                end
+                return sum((profiles[i] + profiles[i + 1]) * ((energy[i + 1] - energy[i]) / 2)
+                           for i in 1:length(energy)-1)
             end
             shot_settings = (; basis,windows,rotation=90,alpha=Float64(resolution)^2,
                              quadrant_filter=options.quadrant_filter,reg=options.reg,shot_weights=weights)
@@ -168,11 +196,13 @@ end
             @test_throws ArgumentError pbasex_shots(path; settings..., rotation=45)
             @test_throws ArgumentError pbasex_shots(path; settings..., memory_budget_bytes=-1)
             @test_throws ArgumentError pbasex_counts(counts; options..., rotation=45)
-            pooled = pbasex_counts(counts; options..., windows, center=(4,5), rotation=90)
+            pooled = pbasex_counts(counts; options..., windows, center=(4,5), rotation=90,
+                                  angles, normalize_angular=true)
             explicit = pbasex_counts(rotl90(counts); options..., windows)
             @test pooled.result.IE ≈ explicit.result.IE
             @test pooled.spectrum_se ≈ explicit.spectrum_se
-            shots = pbasex_shots(path; settings..., geometry, center=(4,5), shot_weights=nothing, rng=Xoshiro(99))
+            shots = pbasex_shots(path; settings..., geometry, center=(4,5), shot_weights=nothing,
+                                angles, normalize_angular=true, keep_replicates=false, rng=Xoshiro(99))
             @test pooled.legendre_orders == shots.legendre_orders
             @test pooled.peaks === pooled.windows
             @test length(pooled.windows) == length(shots.windows) == length(windows)
@@ -182,14 +212,26 @@ end
                 @test a.spectrum ≈ b.spectrum
                 @test a.betas ≈ b.betas
                 @test size(a.beta_se) == size(b.beta_se)
+                @test a.angular.angles == b.angular.angles == angles
+                @test a.angular.dN_dΩ ≈ b.angular.dN_dΩ
+                @test a.angular.normalized.density ≈ b.angular.normalized.density
+                @test isnothing(b.replicates)
                 for bin in (a,b)
                     @test bin.spectrum_se ≈ bin.yield_se / (bin.window[2]-bin.window[1])
                 end
             end
             @test_throws ArgumentError pbasex_counts(counts; options..., windows, peak_windows=windows)
             @test_throws ArgumentError pbasex_shots(path; settings..., geometry=:mismatch)
+            @test_throws ArgumentError pbasex_shots(path; settings..., angles=[NaN])
             @test_throws ArgumentError pbasex_shots(path;settings...,block_length=8)
             @test result.legendre_orders == orders
+            @test !hasproperty(result.windows[1], :angular)
+            angular_fit = pbasex_shots(path; settings..., angles, normalize_angular=true,
+                                       keep_replicates=false, confidence=0.90, rng=Xoshiro(99),
+                                       window_batch=2, project_shots=true)
+            angular_projection = [leg(order, cosd(angle)) / (4π) for angle in angles, order in orders]
+            angular_draws = [zeros(length(angles), 12) for _ in windows]
+            shape_draws = [similar(array) for array in angular_draws]
             boot = Xoshiro(rand(Xoshiro(99),UInt64))
             for trial in 0:12
                 draw = collect(1:16)
@@ -201,12 +243,28 @@ end
                     end
                 end
                 image = sum(images[draw])
-                for (w,summary) in zip(windows,result.windows)
+                for (i,(w,summary)) in enumerate(zip(windows,result.windows))
                     b = components(image,w)
                     yield = trial==0 ? summary.yield : summary.replicates.yield[trial]
                     betas = trial==0 ? summary.betas : summary.replicates.betas[:,trial]
                     @test yield ≈ b[1]
                     @test betas ≈ b[2:end] ./ b[1]
+                    angular = angular_projection * b
+                    if iszero(trial)
+                        @test angular_fit.windows[i].angular.dN_dΩ ≈ angular
+                    else
+                        angular_draws[i][:,trial] .= angular
+                        shape_draws[i][:,trial] .= angular ./ b[1]
+                    end
+                end
+            end
+            for (i,window) in enumerate(angular_fit.windows)
+                @test window.angular.se ≈ vec(std(angular_draws[i]; dims=2))
+                @test window.angular.normalized.se ≈ vec(std(shape_draws[i]; dims=2))
+                for (intervals, draws) in ((window.angular.ci, angular_draws[i]),
+                                           (window.angular.normalized.ci, shape_draws[i]))
+                    @test all(collect(ci) ≈ quantile(draw, [0.05, 0.95])
+                              for (ci, draw) in zip(intervals, eachrow(draws)))
                 end
             end
             @test result.windows[1].replicates.betas ≈ result.windows[3].replicates.betas

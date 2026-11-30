@@ -181,4 +181,52 @@ For a pooled raw histogram, `pbasex_counts` answers what would fluctuate if inde
 
 Both calculations condition on the fitted model, calibration, center, distortion correction and window limits. For example, if every event is shifted by the same erroneous center, every bootstrap run inherits that shift. A narrow error bar measures repeatability under the stated assumptions. It cannot establish the absolute accuracy of the reconstructed energy or angular distribution.
 
-[Count-image examples](counting-errors.md) · [Shot-checkpoint examples](shot-uncertainties.md) · [Julia usage guide](usage.md)
+## 7. Angular distributions over an energy interval
+
+Before integrating over all directions, the change of variables in
+section 3 gives a density per unit energy and solid angle,
+
+$$
+\frac{d^2N}{dE\,d\Omega}(E,\theta)=\frac{1}{4\pi}\sum_\ell I_\ell(E)P_\ell(\cos\theta).
+$$
+
+For an energy interval $w$ the angular distribution is
+$D_w(\theta)=\vec p(\theta)^{\,\mathsf T}\vec B_w$, where
+$p_\ell=P_\ell(\cos\theta)/(4\pi)$ and $\vec B_w$ contains the integrated
+components $B_{w\ell}$. Its solid-angle integral equals $Y_w=B_{w0}$
+because every order above zero integrates to zero. If all higher components
+vanish, $D_w(\theta)=Y_w/(4\pi)$ is flat per steradian. The yield per
+radian, $2\pi\sin\theta\,D_w(\theta)$, follows from integrating over
+the azimuth $\phi$.
+
+For independent Poisson pixels, the components have covariance
+
+$$
+(C_w)_{\ell m}=\sum_i \mu_i\,a_{w\ell,i}\,a_{wm,i}.
+$$
+
+Substituting the measured counts for $\mu_i$ and combining the components
+at each angle gives
+$\widehat{\mathrm{Var}}[D_w(\theta)]=\vec p^{\,\mathsf T}\widehat C_w\vec p$.
+For example, with orders 0 and 2 this includes $2p_0p_2(C_w)_{02}$
+as well as the two diagonal terms. These cross terms account for the
+same detector electrons contributing to several orders.
+
+When the yield is resolved, the normalized density is
+$S_w(\theta)=D_w(\theta)/Y_w$. Let $\vec e_0$ select the isotropic component,
+so that $Y_w=\vec e_0^{\,\mathsf T}\vec B_w$. The first-order fluctuation
+is $(\delta D_w-S_w\delta Y_w)/Y_w$, which corresponds to a gradient
+$\vec g=(\vec p-S_w\vec e_0)/Y_w$. Its Poisson variance estimate is
+$\vec g^{\,\mathsf T}\widehat C_w\vec g$. For a purely isotropic fit
+the normalized density is exactly $1/(4\pi)$ and the gradient is zero.
+
+For the shot estimator, evaluate $D_w^{*(b)}(\theta)$ using the joint
+component vector from each bootstrap draw $b$. Calculate the standard
+deviation and percentiles of these values at each angle. The absolute
+curve is linear in $\vec B_w$, so its draw remains defined for zero or
+negative $Y_w^{*(b)}$. A normalized draw uses
+$D_w^{*(b)}(\theta)/Y_w^{*(b)}$ where the draw's yield is positive.
+Angles share the draws and are correlated. Each reported interval concerns
+one angle.
+
+[Angular distribution examples](counting-errors.md#angular-distributions-in-an-energy-interval) · [Shot-checkpoint examples](shot-uncertainties.md)
