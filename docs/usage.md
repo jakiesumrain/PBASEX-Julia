@@ -1,10 +1,12 @@
 # Run an inversion
 
 Start Julia with `julia --project=. --threads=auto` from the repository root.
-Use a `Float64` or `Float32` matrix of finite intensities whose rows and
+Use a `Float64` matrix of finite intensities whose rows and
 columns follow the detector image. One `pbasex` call processes one image.
 The default quadrant geometry requires a square image. Half-plane
-geometry also accepts rectangular images.
+geometry also accepts rectangular images. Convert other image types explicitly
+with `Float64.(image)`. For `pbasex_counts`, each pixel must also contain
+a finite, nonnegative whole number of detected electrons.
 
 ```julia
 using PBASEX, DelimitedFiles
@@ -114,7 +116,103 @@ Bins at larger radii depend on a fit to incomplete detector coverage.
 | --- | --- | --- |
 | `alpha` | `1.0` | Positive calibration factor in `E = alpha * r^2`. With the default, the axis is in pixel². |
 | `reg` | `0.0` | Nonnegative Tikhonov regularization. With positive `reg`, the solver uses `s / (s^2 + reg)` for singular value `s`. At zero it takes a pseudoinverse with a numerical cutoff. |
+| `nonnegative` | `:none` | Set to `:spectrum` for a nonnegative sampled energy spectrum or `:density` for a nonnegative sampled density in `pbasex` or `pbasex_shots`. |
+| `constraint_angles` | `0:5:180` in density mode | Polar angles in degrees, from the positive symmetry axis, used with `nonnegative=:density`. |
 | `make_images` | `true` | Return the fitted projection and inverted slice. Set to `false` to skip generating or reading the central-slice matrix. |
+
+### Choose a fit mode
+
+Use `nonnegative=:none` as the baseline for quantitative comparisons. Set
+`:spectrum` if you need nonnegative angle-integrated yield at the native
+energy samples. Use `:density` if you also need a nonnegative reconstructed
+density at the selected radius–angle points.
+
+When comparing the modes, use the same data, basis, detector alignment,
+calibration, `reg`, and energy windows. Compare the fitted peak yields
+and betas. Compare detector residuals when the input and reconstructed
+images share a center and size. Positivity can change a weak feature's
+yield even when the bright peaks look similar. [Weak-line injection tests](model-experiment.md#weak-line-injection-above-the-doublet)
+
+Use `pbasex_counts` for analytic Poisson errors on the linear fit. With a
+corrected event checkpoint, `pbasex_shots` can estimate uncertainties for
+any of the three modes. [Compare modes with matched bootstrap draws](shot-uncertainties.md#compare-fit-modes-using-the-same-draws)
+
+### Fit a nonnegative spectrum
+
+```julia
+fit = pbasex(aligned_image; basis=basis_path, center=(column, row),
+             reg=10.0, nonnegative=:spectrum)
+```
+
+This option fits the detector pixels by minimizing the same sum of squared
+residuals and Tikhonov penalty as the default fit, subject to
+$I(E_j) \geq 0$ at each sampled energy $E_j$. At `reg=0`, it uses the
+retained singular modes of the ordinary pseudoinverse. If the ordinary
+spectrum already meets the constraint, `pbasex` returns that fit directly.
+Otherwise the constraint can change the coefficients, both reconstructed
+images and the anisotropies. Betas are undefined where the resulting spectrum
+is zero.
+
+Near zero, the fit checks the numerical precision of the radial sum at
+each energy. A positive sample that does not bind the constraint keeps
+its fitted value, even beside a much brighter peak. Its beta can still
+have a large statistical uncertainty when the isotropic yield is weak.
+
+The constraint covers the angle-integrated spectrum on the native grid.
+The angular distribution, the reconstructed slice and the continuous radial
+basis between sampled energies are unconstrained. Compare peak yields and
+detector residuals when assessing its effect on experimental data.
+
+Pass the same option to `pbasex_shots` to obtain [bootstrap error bars
+from constrained refits](shot-uncertainties.md#bootstrap-a-nonnegative-spectrum).
+`pbasex_shot_yields` reports additive contributions from the linear fit.
+
+### Fit a nonnegative density on a polar grid
+
+```julia
+fit = pbasex(aligned_image; basis=basis_path, center=(column, row),
+             reg=10.0, nonnegative=:density, constraint_angles=0:5:180)
+```
+
+At each basis radius $r_j$, the solver evaluates the fitted density using
+the radial functions $g_k$ from the basis file and the Legendre polynomials
+of the fit:
+
+$$
+f(r_j,\theta_m) =
+\frac{1}{4\pi}\sum_{k,\ell} c_{k\ell}\,g_k(r_j)P_\ell(\cos\theta_m).
+$$
+
+The fit minimizes the same detector residual plus regularization penalty
+subject to $f(r_j,\theta_m)\geq 0$ at each selected pair. The isotropic
+component is also constrained at every radius, so the sampled spectrum
+is nonnegative even for a sparse custom angle grid. At the origin the
+polar angle is undefined and the fit constrains only the isotropic term,
+consistent with the central-slice convention.
+
+The returned spectrum, betas, projection and slice all come from the
+refitted coefficients. The solver checks feasibility on the sampled grid
+and checks the constraints that determine the optimum in their local
+density units. When the solver identifies a zero isotropic yield, it
+returns zero spectrum and `NaN` for beta. A zero at a single polar angle
+can still have positive angle-integrated yield.
+
+If several constraints together force the yield to zero, the solver can
+leave a tiny positive remainder. Dividing an angular moment by that
+remainder can produce a finite, physically meaningless beta. Interpret
+beta only where the isotropic yield is resolved. A weak but resolved peak
+can still have a meaningful beta with a large uncertainty.
+[Example with identical shots](shot-uncertainties.md#interpret-constrained-intervals-near-zero-yield)
+
+Roundoff can leave a small negative residual at a binding constraint.
+Values between constrained radii or angles, including Cartesian
+slice pixels between polar grid points, can still be negative. Use a finer
+`constraint_angles` grid to constrain more directions. Half-plane fits
+with odd orders use both hemispheres, with 0° along the positive symmetry
+axis and 180° along the negative axis.
+
+[Bootstrap the density constraint](shot-uncertainties.md#bootstrap-a-nonnegative-density)
+with `pbasex_shots`.
 
 ### Physical units and peak yields
 

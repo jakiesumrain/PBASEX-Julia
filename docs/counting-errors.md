@@ -17,6 +17,11 @@ native-grid spectrum and betas with their counting errors. In the same call,
 you can request integrated results for any number of energy intervals. All
 intervals use the same fitted coefficients.
 
+The Poisson error calculation uses fixed pixel responses from the linear
+fit (`nonnegative=:none`). For shot-resolved data, `pbasex_shots` can also
+estimate errors for a constrained fit by refitting each bootstrap draw.
+[Compare the fit modes](shot-uncertainties.md#compare-fit-modes-using-the-same-draws)
+
 The examples below use an original count histogram, its measured one-based
 center, and a basis file for the chosen geometry. Define the shared settings
 once, then choose a call below. With `alpha=1.0`, all energies are in px².
@@ -25,6 +30,7 @@ For a calibration in eV, supply that calibration and specify all limits in eV.
 ```julia
 using PBASEX
 
+counts = Float64.(raw_histogram)
 settings = (; basis=basis_path, geometry=:half_plane, center=(column, row),
               alpha=1.0, make_images=false)
 ```
@@ -104,8 +110,8 @@ in one call. For the window `(12.5, 15.7)`, the review measured a yield of
 0.010721267916280385 and a batched SE of 0.010721267916280365.
 
 If analyses begin to rely on windows this close to the threshold, use this
-fixture to test a consistent equality rule across batch sizes and in both
-Float32 and Float64. Check that windows clearly above the threshold retain
+fixture to test a consistent equality rule across batch sizes in Float64.
+Check that windows clearly above the threshold retain
 their finite beta errors.
 
 ### Yield-preserving spectrum and betas on a uniform energy grid
@@ -196,13 +202,14 @@ positive, with at least two positive-yield draws. The absolute shot
 intervals use all draws, and normalized intervals use positive-yield
 draws. Both are pointwise intervals. Nearby angles share coefficients,
 so the intervals do not give simultaneous coverage for the whole curve.
+[Interpreting a positive yield interval near zero](shot-uncertainties.md#interpret-constrained-intervals-near-zero-yield) ·
 [Derivation of the angular density and its uncertainty](uncertainty-derivation.md#7-angular-distributions-over-an-energy-interval)
 
 ### Count statistics
 
 This entry point assumes independent Poisson counts in the supplied pixels,
-a fixed center, and fixed analysis settings. An integer histogram or its
-integer-valued floating-point representation is suitable. Pixel permutations
+a fixed center, and fixed analysis settings. Supply a `Float64` histogram
+of finite, nonnegative whole-number counts. Pixel permutations
 such as a 90° rotation preserve the model. Interpolated or tapered images,
 background-subtracted data, and fixed-total acquisition require the
 corresponding propagation described below. The returned uncertainties
@@ -217,6 +224,10 @@ Use `pbasex_shots` when each corrected electron retains its shot ID. The
 estimate pools the angular contributions from all shots. The bootstrap
 resamples whole shots and takes each beta ratio after summation. Its spread
 includes counting fluctuations and the variation between observed shots.
+Set `nonnegative=:spectrum` to
+[refit each draw with a nonnegative spectrum](shot-uncertainties.md#bootstrap-a-nonnegative-spectrum).
+Set `nonnegative=:density` to
+[constrain the reconstructed density on a polar grid](shot-uncertainties.md#bootstrap-a-nonnegative-density).
 
 ```julia
 using PBASEX, Random

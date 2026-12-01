@@ -1358,6 +1358,222 @@ using $\ell_{\max}=2$ for the three reported peak distributions. The
 intervals quantify sampling uncertainty for this run at fixed detector
 correction, center, basis settings, and energy windows.
 
+### 4.17 Nonnegative fits with 512 Gaussian centers
+
+We refit the synthetic Xe acquisition from Section 4.14 (72,303 events
+from 160 shots) in quadrant geometry using
+`matched_r512_k512_l4_sigma0p6.h5`. The basis has 512 radial samples and
+512 Gaussian centers spaced one pixel apart, with width $\sigma=0.6$ px
+and Legendre orders 0, 2, and 4. At `reg=0` and `reg=10`, we compared
+the default linear fit (`nonnegative=:none`), a nonnegative spectrum
+(`:spectrum`), and a nonnegative reconstructed density (`:density`).
+The spectrum constraint acts at the sampled radii. The density constraint
+acts at those radii and polar angles spaced 5° apart from 0° to 180°.
+
+Each fit used the same 16 whole-shot bootstrap draws (Xoshiro seed
+5,920,241) and refit the resampled data using its selected mode. The
+plotted intervals span the 2.5th and 97.5th percentiles of those draws.
+With 16 draws from one acquisition, the interval endpoints are
+approximate and the comparison cannot establish coverage across
+repeated acquisitions.
+The source reference includes all simulated components within each
+energy window, including the continuum.
+
+![Integrated yields and bootstrap intervals for the two synthetic Xe 4d peaks and the 5s peak under three fit modes](figures/realistic-k512-peak-yields.png)
+
+*Figure 27. Integrated yield in electrons for each peak window. The dotted
+line in each panel marks the source yield. At either regularization
+setting, the three fitted $4d_{5/2}$ yields differ by less than 0.5%.*
+
+![Peak-integrated beta2 and beta4 and bootstrap intervals for three synthetic Xe windows under three fit modes](figures/realistic-k512-peak-betas.png)
+
+*Figure 28. Window-integrated $\beta_2$ and $\beta_4$. The vertical ticks
+mark the source values. In the $4d_{3/2}$ window all fits give
+$\beta_2\approx0.90$–$0.91$, above the source value of 0.792.*
+
+![Absolute angular distributions and pointwise bootstrap intervals for the two synthetic Xe 4d peaks and the 5s peak under three fit modes](figures/realistic-k512-peak-angular.png)
+
+*Figure 29. Absolute angular density in electrons per steradian. Whiskers
+show pointwise intervals at every 30°, with small horizontal offsets to
+keep them visible. The three $4d_{5/2}$ curves nearly overlap at both
+regularization settings. The weaker $5s$ window shows a larger spread in
+angular density relative to its signal.*
+
+#### Spectrum and faint continuum
+
+![Full synthetic Xe spectrum, 4d doublet, and faint-continuum zoom for all three fit modes at two regularization settings](figures/realistic-k512-nonnegative-spectra.png)
+
+*Figure 30. The left column shows the spectrum through 120,000 px² on a
+symmetric logarithmic scale, which displays the negative values from
+the linear fit. The other columns zoom in on the $4d$ doublet and the
+adjacent continuum on linear scales. Shading marks the 37,700–39,000 px²
+continuum window. At `reg=0`, the spectrum RMS error in that window was
+0.233, 0.114, and 0.097 electrons/px² for the linear, spectrum-constrained,
+and density-constrained fits, respectively.*
+
+![Angular densities for the synthetic Xe 4d5/2 peak, faint continuum, and 5s peak, with density-fit bootstrap intervals](figures/realistic-k512-nonnegative-angular.png)
+
+*Figure 31. The curves compare all three fits with the source. Shading
+shows the density-constrained fit's pointwise 95% bootstrap intervals.
+The middle panels use the shaded continuum window from Figure 30.*
+
+In the faint continuum at `reg=0`, the spectrum-constrained fit reached
+−8.8 electrons/sr. The density constraint removed negative values on
+the 5° grid and reduced the solid-angle-weighted relative $L^2$ error
+from 104% to 57.5%. The recovered anisotropy still differed substantially
+from the source. For example, the density-constrained $\beta_2$ was 0.87
+against a source value of 0.040.
+
+### 4.18 Independent checks of the constrained fits
+
+#### Weak-line interval coverage
+
+An analytic control separates solver error from counting statistics. Two
+identical shots have an exactly empty window at 16–25 px² beside a bright
+detector component. The density fit of the pooled image and all 16 whole-shot
+refits give zero window yield and undefined $\beta_2$. Identical shots make
+the bootstrap interval collapse to a point, so its location checks the fit.
+The finite-count experiment below measures coverage on independent acquisitions.
+
+To measure coverage over repeated acquisitions, we used a compact source
+with a bright doublet, an outer peak, and an optional weak line above the
+doublet. The quadrant basis used 56 radial samples and 56 Gaussian centers
+with 1 px spacing, $\sigma=0.6$ px, orders 0, 2, and 4, and `reg=1`.
+For each signal level we simulated 60 independent acquisitions of 160
+shots. Within an acquisition, the three fits used the same events and 256
+whole-shot bootstrap draws. We also matched background events across the
+three signal levels. A missing interval counts as a miss in the table.
+
+| True weak yield (electrons) | Observable | Linear | Nonnegative spectrum | Nonnegative density |
+| ---: | --- | ---: | ---: | ---: |
+| 0 | Yield | 58/60 | 19/60 | 0/60 |
+| 100 | Yield | 54/60 | 55/60 | 55/60 |
+| 100 | $\beta_2$ | 48/60 | 54/60 | 46/60 |
+| 250 | Yield | 56/60 | 54/60 | 52/60 |
+| 250 | $\beta_2$ | 57/60 | 53/60 | 43/60 |
+| 250 | $\beta_4$ | 56/60 | 55/60 | 55/60 |
+
+In the zero-yield control, the spectrum-constrained fit completed all
+15,360 bootstrap refits (60 acquisitions × 256 draws). The weak-window
+yield interval included zero in 19 acquisitions. Thus the other 41
+intervals excluded zero even though the simulated weak line was absent.
+
+![Yield and beta2 interval coverage and fitted yield in the empty source window across 60 independent acquisitions per signal level](figures/nonnegative-weak-line-coverage.png)
+
+*Figure 32. The left and middle panels show how often nominal 95%
+bootstrap intervals contained the physical source. Whiskers show 95%
+Wilson intervals for the measured coverage rates. The right panel
+compares the fit to the expected image with the mean fit over the noisy
+acquisitions when the true window yield is zero.*
+
+For the 250-electron line, the true $\beta_2$ was 0.45. The mean estimates
+were 0.55, 0.64, and 0.72 for the linear, spectrum, and density fits. Their
+90° angular intervals covered the source in 54, 50, and 43 acquisitions.
+At a true yield of 100, the linear fit returned a finite $\beta_2$ interval
+in 52 acquisitions and covered the source in 48 of those 52.
+
+In the empty window, the expected-image fits gave −3.1, 16.1, and 20.3
+electrons in the three modes. The means over the noisy acquisitions were
+−0.7, 16.9, and 22.3 electrons. The density fit reported a strictly positive
+yield interval and a finite $\beta_2$ interval in all 60 acquisitions.
+The true $\beta_2$ is undefined in this window. The expected-image fit
+shows how leakage from neighboring peaks can produce this bias before
+counting fluctuations enter the analysis.
+
+#### Repeated fits on the full-size Xe model
+
+We also generated 12 independent acquisitions of the original Xe source,
+each with 160 shots and 72,000 expected electrons. We used the 512-center,
+$\sigma=0.6$ px basis from Section 4.17 at `reg=10` and matched events
+across the three modes within each acquisition. These runs measured the
+central fits. The compact study above measured interval coverage.
+
+| Window | RMS yield error, linear / spectrum / density (electrons) | RMS $\beta_2$ error, linear / spectrum / density |
+| --- | ---: | ---: |
+| $4d_{3/2}$ | 526 / 494 / 490 | 0.106 / 0.106 / 0.095 |
+| $4d_{5/2}$ | 512 / 504 / 479 | 0.046 / 0.046 / 0.047 |
+| $5s$ | 214 / 186 / 173 | 0.360 / 0.350 / 0.300 |
+| Faint continuum | 173 / 113 / 114 | — |
+
+The constraints reduced the continuum yield RMS error in these runs. The
+spectrum and density constraints also raised the mean fitted yield above
+the physical source by 18 and 34 electrons, respectively.
+
+#### Weak-line injection above the doublet
+
+We added a shell of radial standard deviation 0.55 px at 195.0 or 195.5 px
+to the same 72,303-event acquisition from Section 4.17. Each injection
+added 120 or 400 electrons. The table gives the number whose true squared
+radius fell within 37,700–39,000 px² and the increase in fitted yield in
+that window relative to the corresponding fit before injection. All fits
+used the 512-center basis and `reg=10`.
+
+| Injection center (px) | True added yield (electrons) | Linear | Nonnegative spectrum | Nonnegative density |
+| ---: | ---: | ---: | ---: | ---: |
+| 195.0 | 113 | 74.5 | 63.7 | 50.3 |
+| 195.0 | 368 | 297.0 | 289.0 | 255.2 |
+| 195.5 | 120 | 83.5 | 86.4 | 75.6 |
+| 195.5 | 397 | 370.1 | 340.4 | 319.4 |
+
+The density fit recovered 44–80% of the added window yield. The linear fit
+recovered 66–93%. Across these four injections, the heights and full widths
+at half maximum of the density-constrained $4d$ peaks changed by at most
+2.2% relative to their pre-injection fits. In a separate compact test
+at true yield 250, the density fit recovered increments from 1.8 to 155.3
+electrons as we varied center spacing (1 or 2 px) and width (0.6 or 1.2 px)
+independently, using the same events across basis settings.
+
+#### Angular positivity between constraint points
+
+At a sampled radius, the fitted density with orders 0, 2, and 4 is a
+quadratic in $u=\cos^2\theta$. We evaluated it at $u=0$, $u=1$, and any
+stationary point in between to find its minimum over all angles. For the
+full-size pooled density fit at `reg=10`, the minimum over the sampled
+radii was $-2.87\times10^{-5}$, $-4.44\times10^{-6}$, and
+$-1.07\times10^{-6}$ electrons/px³ at constraint spacings of 5°, 2°, and
+1°, respectively. Each fit was feasible on its own grid within solver
+tolerance. The 1° grid reduced the worst dip by about a factor of 27.
+
+![Full-size weak-line injection recovery and worst density dip between constraint angles](figures/realistic-k512-injection-and-angular-minima.png)
+
+*Figure 33. The left panel compares fitted yield increments with the
+injected yield in the window. The right panel shows the magnitude of the
+worst negative density found between grid angles at the sampled radii.*
+
+#### Independent solver reference
+
+For 72 small systems, we enumerated feasible active sets and solved the
+corresponding equality-constrained least-squares problems independently.
+The systems covered even and odd Legendre orders, dependent constraints,
+and full-rank, nearly singular, rank-deficient, and wide forward matrices.
+Across 288 comparisons, all 864 assertions on feasibility, objective,
+and coefficients passed. The largest objective difference divided by
+the larger of one and the reference objective was $1.2\times10^{-11}$.
+The Julia regression suite passed all 1,530 tests.
+
+#### Detector perturbations
+
+We applied individual geometry errors to the same compact-source events
+and fit them in half-plane geometry through Legendre order 4. Each fit
+used 1,000 matched whole-shot bootstrap draws. For the upper doublet
+component, a 0.4 px vertical displacement shifted $\beta_1$ from +0.010
+to −0.070, with a bootstrap standard error near 0.019. The source had
+only even orders. A 0.8% quadrupole radial distortion shifted $\beta_2$
+from 0.656 to 0.696, with a standard error near 0.026. A 2° polarization
+axis tilt shifted it to 0.643. These shifts describe one paired acquisition.
+
+#### Absolute yield and agreement across entry points
+
+We projected an analytically normalized 120,000-electron source and
+integrated the projection over detector pixels independently of the
+inversion basis. Fits to the expected image recovered the yield within
+0.71 electrons for Gaussian and cubic B-spline bases in both geometries.
+On the corresponding integer histogram, the yield matched the angular
+integral and the sum of adjoining windows. A common rescaling of the
+energy coordinate and window edges conserved the yield. For that same
+histogram and checkpoint, `pbasex_counts`, `pbasex_shots`, and the sum
+from `pbasex_shot_yields` agreed within $1.3\times10^{-9}$ electrons.
+
 ## 5. Conclusions and scope
 
 The pilot supports Poisson propagation under independent Poisson
@@ -1398,6 +1614,14 @@ to the radial basis centers. At the tested shot count, the smaller
 ripples had little effect on the reliability of angular intervals in
 the adjacent weak region. These results concern the simulated source,
 detector, and shot statistics used here.
+
+The independent checks in Section 4.18 support the constrained solver
+and the absolute yield normalization. The linear fit remains the default
+for quantitative analysis. Use the optional constraints when positivity
+on the sampled grid matters. For weak-line detection, calibrate against
+a zero-signal control or a background model that includes leakage from
+nearby peaks. An injection–recovery study measures how much of a real
+line the chosen fit retains.
 
 The simulator, plotting code, synthetic checkpoints, and numerical
 outputs are maintained outside the PBASEX-Julia checkout. The report

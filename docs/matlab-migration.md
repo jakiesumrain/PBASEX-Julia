@@ -83,6 +83,9 @@ with the Julia half-plane workflow.
 
 ## Validation results
 
+Use the default linear fit (`nonnegative=:none`) for comparisons with the
+MATLAB results below. [Optional fit modes in Julia](usage.md#choose-a-fit-mode)
+
 These historical quadrant-mode comparisons used the earlier Julia intensity
 convention, Julia 1.11.3 and MATLAB R2024b with all four quadrants selected.
 The peak heights below are on that earlier scale. Relative L2 difference is the norm of the

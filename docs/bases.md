@@ -31,7 +31,8 @@ path when you change the basis definition. You can change `alpha` and
 `reg` while reusing the same file.
 
 Use `BASISData(; x, k, l)` to build in memory. Both constructors default to
-`Float64`. Use `BASISData{Float32}` for single precision.
+`Float64`. Use `BASISData{Float32}` for single-precision basis construction.
+Both image inversion functions require `Float64` detector images.
 
 ### Migrate an existing script
 

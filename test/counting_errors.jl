@@ -51,7 +51,7 @@ end
             estimates = zeros(length(target), replicates)
             errors = similar(estimates)
             for trial in 1:replicates
-                counts = poisson_draw.(Ref(rng), mean_image)
+                counts = Float64.(poisson_draw.(Ref(rng), mean_image))
                 analysis = pbasex_counts(counts; options..., peak_windows=[window],
                                          angles, normalize_angular=true)
                 peak = only(analysis.peaks)
@@ -62,7 +62,7 @@ end
                 errors[:, trial] = [analysis.spectrum_se[2:end]; peak.yield_se; peak.beta_se;
                                     vec(analysis.beta_se[2:end, :]); angular.se; angular.normalized.se]
                 if trial == 1
-                    ordinary = pbasex(Float64.(counts); options...)
+                    ordinary = pbasex(counts; options...)
                     @test ordinary.IE ≈ analysis.result.IE
                     expected = peak_components(ordinary)
                     @test peak.yield ≈ expected[1]
@@ -92,9 +92,9 @@ end
             @test all(r -> 0.90 < r < 1.10, ratio)
             @test all(p -> 0.62 < p < 0.74, coverage)
 
-            empty_image = zeros(Int, size(mean_image))
+            empty_image = zeros(size(mean_image))
             dense_windows = [(i/2, (i+1)/2) for i in 0:10]
-            hist = round.(Int, mean_image)
+            hist = round.(mean_image)
             dense = pbasex_counts(hist; options..., windows=dense_windows, native_errors=false)
             @test isnothing(dense.spectrum_se)
             @test isnothing(dense.beta_se)

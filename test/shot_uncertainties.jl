@@ -116,7 +116,7 @@ end
             end
         end
         weights = range(0.8,1.2;length=length(ids))
-        counts = zeros(Int,9,9)
+        counts = zeros(9,9)
         images = [zeros(9,9) for _ in ids]
         for (id,x,y) in zip(frames,xs,ys)
             s = findfirst(==(id),ids)

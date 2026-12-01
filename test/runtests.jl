@@ -14,6 +14,9 @@ using Test
 @testset "PBASEX.jl" begin
     include("counting_errors.jl")
     include("shot_uncertainties.jl")
+    include("nonnegative_spectrum.jl")
+    include("density_constraints.jl")
+    include("constrained_shots.jl")
 
     @testset "Legendre polynomials" begin
         # Orders 0-4 use closed forms; higher orders use Bonnet's recurrence.
@@ -249,13 +252,21 @@ using Test
         end
     end
 
-    @testset "Float32 and rank-deficient inversions" begin
+    @testset "Float64 image contract and rank-deficient inversions" begin
         mktempdir() do dir
-            image = ones(Float32, 15, 15)
-            result = pbasex(image; basis=joinpath(dir, "single.h5"), x=0:7, l=[0, 2])
-            @test result isa PBASEXResult{Float32}
-            @test all(isfinite, result.coefficients)
-            @test all(isfinite, result.inverted_image)
+            basis = joinpath(dir, "image.h5")
+            for T in (Float16, Float32, BigFloat, Int, UInt16, Bool, Any)
+                image = fill!(Matrix{T}(undef, 3, 3), true)
+                @test_throws ArgumentError pbasex(image; basis)
+                @test_throws ArgumentError pbasex_counts(image; basis)
+            end
+            @test !isfile(basis)
+            image = view(ones(15, 16), :, 1:15)
+            @test pbasex(image; basis, x=0:7, l=[0, 2]) isa PBASEXResult{Float64}
+            @test pbasex_counts(image; basis).result isa PBASEXResult{Float64}
+            for invalid in (-1., 0.5, Inf, NaN)
+                @test_throws ArgumentError pbasex_counts(fill(invalid, 15, 15); basis)
+            end
 
             zero_radial = (r, k, p) -> zero(r)
             result = pbasex(image; basis=joinpath(dir, "zero.h5"), x=0:7, l=[0, 2],
