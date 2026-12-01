@@ -16,8 +16,9 @@ The default calculation has two parts. First, determine how much **each shot**
 contributed to the fitted angular components in each energy interval.
 Second, draw shots with replacement, sum those contributions, and form the
 observables again. The first part is linear. The division that produces
-each beta happens after the sum. For a constrained fit, see
-[Bootstrap a nonnegative spectrum](#bootstrap-a-nonnegative-spectrum).
+each beta happens after the sum. With either nonnegative mode, the code
+sums the projected detector data and solves a fresh fit for each draw.
+[Compare the three modes using the same draws](#compare-fit-modes-using-the-same-draws)
 
 ## 1. A three-shot example
 
@@ -324,6 +325,33 @@ the general quadratic solver as a fallback. Energy windows, betas, angular distr
 and their intervals come from those same refits. Output angles in
 `angles` can lie between grid points used by `constraint_angles`, where
 positivity is not enforced.
+
+### Compare fit modes using the same draws
+
+Fit the same checkpoint with each mode and start a fresh generator with
+the same seed in each call. This matches the resampled shots across fits.
+The example uses independent-shot resampling. Set the same `block_length`
+in `settings` for all three fits if you use moving blocks.
+
+```julia
+using PBASEX, Random
+
+settings = (; basis=basis_path, windows=[(Ea, Eb)], angles=0:2:180,
+              reg=10.0, replicates=1000, confidence=0.95)
+modes = (:none, :spectrum, :density)
+linear, spectrum, density = map(modes) do mode
+    pbasex_shots(checkpoint_path; settings..., nonnegative=mode, rng=Xoshiro(42))
+end
+
+w = only(density.windows)
+w.yield, w.yield_ci
+w.betas, w.beta_ci
+w.angular.dN_dΩ, w.angular.ci
+```
+
+Read `linear.windows` and `spectrum.windows` with the same fields. The
+`angles` keyword controls where the output curve is evaluated. The density
+fit in this example uses the default `constraint_angles=0:5:180` grid.
 
 ### Interpret constrained intervals near zero yield
 

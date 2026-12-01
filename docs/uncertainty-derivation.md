@@ -45,7 +45,7 @@ H=V\,\mathrm{diag}(h_j)\,U^\mathsf T,\qquad
 h_j=\frac{\sigma_j}{\sigma_j^2+\lambda}\quad(\lambda>0).
 $$
 
-For $\lambda=0$ the code uses $1/\sigma_j$ above its numerical cutoff and zero below or at it. A small singular value would otherwise turn a small detector fluctuation into a large coefficient fluctuation. With a fixed basis, geometry and regularization, $HF$ is a fixed linear operation. This is the property both error calculations use.
+For $\lambda=0$ the code uses $1/\sigma_j$ above its numerical cutoff and zero below or at it. A small singular value would otherwise turn a small detector fluctuation into a large coefficient fluctuation. With a fixed basis, geometry and regularization, $HF$ is a fixed linear operation for the default `nonnegative=:none` fit. Both Poisson propagation and the shortcut for resampling linear fits use this property.
 
 ## 3. What the spectrum and a window measure
 
@@ -129,7 +129,7 @@ This subtraction retains the common noise in numerator and denominator. For a na
 
 ## 5. What a shot ID adds
 
-Let $s$ label one acquired shot, $\vec n_s$ its histogram and $S$ the number of shots, including shots with zero electrons. With one count per electron, $\vec n=\sum_s\vec n_s$. No independence assumption is needed to distribute a linear operation over this sum. The contribution of shot $s$ to window $w$, order $\ell$, is
+Let $s$ label one acquired shot, $\vec n_s$ its histogram and $S$ the number of shots, including shots with zero electrons. With one count per electron, $\vec n=\sum_s\vec n_s$. No independence assumption is needed to distribute a linear operation over this sum. In the linear fit, the contribution of shot $s$ to window $w$, order $\ell$, is
 
 $$
 b_{sw\ell}=\vec a_{w\ell}^{\,\mathsf T}\vec n_s
@@ -174,6 +174,33 @@ For the three-shot example this gives $1400/3$ electrons squared, or an SE of ab
 **Shots correlated in time.** If $T_s$ denotes a random yield from shot $s$, expanding the variance of its sum gives $\mathrm{Var}(\sum_s T_s)=\sum_s\mathrm{Var}(T_s)+2\sum_{s<t}\mathrm{Cov}(T_s,T_t)$. Suppose the FEL intensity stays high for several adjacent shots. Sampling individual shots would break these sequences and lose their common fluctuation. With `block_length=L`, draw a starting position uniformly from the full length-$L$ blocks within a run, copy the consecutive shot columns together, and repeat until the original run length is reached. Shorten the last block as needed. Apply the same procedure independently within each specified run. This approximates repetition of a run with short-range dependence when blocks capture the correlation and the process is approximately stationary within each run. Very long blocks leave few distinct sequences. A sustained drift across the run needs separate experimental consideration.
 
 **Comparing observables.** Label two chosen windows $u$ and $v$ and fix one order $\ell$. Set $X=\widehat\beta_{u\ell}$ and $Y=\widehat\beta_{v\ell}$. Compute $D^{*(b)}=Y^{*(b)}-X^{*(b)}$ for each paired draw with both ratios defined. The spread of $D^*$ includes the covariance term in $\mathrm{Var}(Y-X)=\mathrm{Var}(Y)+\mathrm{Var}(X)-2\,\mathrm{Cov}(X,Y)$. This works for any two windows. The individual uncertainties alone cannot recover their covariance.
+
+### Resampling a constrained fit
+
+A nonnegative fit can bind different constraints as the observed counts
+change. The pixel response for a fitted yield depends on which constraints
+bind. The rotation, fold, and projection onto $U$ still act linearly.
+For a shot with fixed weight $g_s$, store $\vec u_s=U^\mathsf T F(g_s\vec n_s)$.
+Then refit each draw $b$ with its summed projected data:
+
+$$
+\vec u^{*(b)}=\sum_s m_s^{(b)}\vec u_s,\qquad
+\widehat{\vec c}^{\,*(b)}=\underset{\vec c\in\mathcal C}{\arg\min}
+\left\{\bigl\|\Sigma V^\mathsf T\vec c-\vec u^{*(b)}\bigr\|^2
++\lambda\|\vec c\|^2\right\}.
+$$
+
+Here $\mathcal C$ enforces $I(E_j)\geq0$ for `:spectrum`, or nonnegative
+isotropic density and $f(r_j,\theta_m)\geq0$ on the chosen grid for
+`:density`. At $\lambda=0$ the fit uses the retained singular subspace.
+The part of the detector residual orthogonal to $U$ is constant in
+$\vec c$, so the projected objective gives the same constrained fit.
+
+For each draw, integrate $B_{w\ell}^{*(b)}=\vec q_{w\ell}^{\,\mathsf T}
+\widehat{\vec c}^{\,*(b)}$ and then form the beta ratios from these
+components. The interval describes sampling variation under that fit.
+Leakage from nearby peaks can give a positive interval in a window with
+zero source yield. [Interpret constrained intervals near zero yield](shot-uncertainties.md#interpret-constrained-intervals-near-zero-yield)
 
 ## 6. Which uncertainty belongs on the plot?
 

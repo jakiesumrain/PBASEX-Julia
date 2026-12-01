@@ -17,6 +17,11 @@ native-grid spectrum and betas with their counting errors. In the same call,
 you can request integrated results for any number of energy intervals. All
 intervals use the same fitted coefficients.
 
+The Poisson error calculation uses fixed pixel responses from the linear
+fit (`nonnegative=:none`). For shot-resolved data, `pbasex_shots` can also
+estimate errors for a constrained fit by refitting each bootstrap draw.
+[Compare the fit modes](shot-uncertainties.md#compare-fit-modes-using-the-same-draws)
+
 The examples below use an original count histogram, its measured one-based
 center, and a basis file for the chosen geometry. Define the shared settings
 once, then choose a call below. With `alpha=1.0`, all energies are in px².
@@ -196,6 +201,7 @@ positive, with at least two positive-yield draws. The absolute shot
 intervals use all draws, and normalized intervals use positive-yield
 draws. Both are pointwise intervals. Nearby angles share coefficients,
 so the intervals do not give simultaneous coverage for the whole curve.
+[Interpreting a positive yield interval near zero](shot-uncertainties.md#interpret-constrained-intervals-near-zero-yield) ·
 [Derivation of the angular density and its uncertainty](uncertainty-derivation.md#7-angular-distributions-over-an-energy-interval)
 
 ### Count statistics

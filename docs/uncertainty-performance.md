@@ -20,6 +20,13 @@ block length 1, and `Xoshiro(42)`. Replicates were retained for comparison.
 
 ## Shot bootstrap
 
+The timings below cover the default linear fit (`nonnegative=:none`).
+The optional constrained modes project the shots once, refit each draw,
+and reuse its native profiles across window batches. Their runtime also
+depends on the active constraints and, in density mode, the constraint
+angle grid. `resident_u=false` streams the large U matrix from disk.
+[Constrained shot fits and storage](shot-uncertainties.md#bootstrap-a-nonnegative-spectrum)
+
 `resident_u=true` reads U once. `reuse_shot_work=true` bins and folds
 the events once and reuses the same bootstrap multiplicities across
 batches. Each option can be set independently. The automatic defaults

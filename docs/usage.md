@@ -118,6 +118,23 @@ Bins at larger radii depend on a fit to incomplete detector coverage.
 | `constraint_angles` | `0:5:180` in density mode | Polar angles in degrees, from the positive symmetry axis, used with `nonnegative=:density`. |
 | `make_images` | `true` | Return the fitted projection and inverted slice. Set to `false` to skip generating or reading the central-slice matrix. |
 
+### Choose a fit mode
+
+Use `nonnegative=:none` as the baseline for quantitative comparisons. Set
+`:spectrum` if you need nonnegative angle-integrated yield at the native
+energy samples. Use `:density` if you also need a nonnegative reconstructed
+density at the selected radius–angle points.
+
+When comparing the modes, use the same data, basis, detector alignment,
+calibration, `reg`, and energy windows. Compare the fitted peak yields
+and betas. Compare detector residuals when the input and reconstructed
+images share a center and size. Positivity can change a weak feature's
+yield even when the bright peaks look similar. [Weak-line injection tests](model-experiment.md#weak-line-injection-above-the-doublet)
+
+Use `pbasex_counts` for analytic Poisson errors on the linear fit. With a
+corrected event checkpoint, `pbasex_shots` can estimate uncertainties for
+any of the three modes. [Compare modes with matched bootstrap draws](shot-uncertainties.md#compare-fit-modes-using-the-same-draws)
+
 ### Fit a nonnegative spectrum
 
 ```julia
@@ -141,7 +158,6 @@ detector residuals when assessing its effect on experimental data.
 
 Pass the same option to `pbasex_shots` to obtain [bootstrap error bars
 from constrained refits](shot-uncertainties.md#bootstrap-a-nonnegative-spectrum).
-`pbasex_counts` propagates errors for the linear fit, and
 `pbasex_shot_yields` reports additive contributions from the linear fit.
 
 ### Fit a nonnegative density on a polar grid
