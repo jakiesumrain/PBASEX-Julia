@@ -114,7 +114,69 @@ Bins at larger radii depend on a fit to incomplete detector coverage.
 | --- | --- | --- |
 | `alpha` | `1.0` | Positive calibration factor in `E = alpha * r^2`. With the default, the axis is in pixel². |
 | `reg` | `0.0` | Nonnegative Tikhonov regularization. With positive `reg`, the solver uses `s / (s^2 + reg)` for singular value `s`. At zero it takes a pseudoinverse with a numerical cutoff. |
+| `nonnegative` | `:none` | Set to `:spectrum` for a nonnegative sampled energy spectrum or `:density` for a nonnegative sampled density in `pbasex` or `pbasex_shots`. |
+| `constraint_angles` | `0:5:180` in density mode | Polar angles in degrees, from the positive symmetry axis, used with `nonnegative=:density`. |
 | `make_images` | `true` | Return the fitted projection and inverted slice. Set to `false` to skip generating or reading the central-slice matrix. |
+
+### Fit a nonnegative spectrum
+
+```julia
+fit = pbasex(aligned_image; basis=basis_path, center=(column, row),
+             reg=10.0, nonnegative=:spectrum)
+```
+
+This option fits the detector pixels by minimizing the same sum of squared
+residuals and Tikhonov penalty as the default fit, subject to
+$I(E_j) \geq 0$ at each sampled energy $E_j$. At `reg=0`, it uses the
+retained singular modes of the ordinary pseudoinverse. If the ordinary
+spectrum already meets the constraint, `pbasex` returns that fit directly.
+Otherwise the constraint can change the coefficients, both reconstructed
+images and the anisotropies. Betas are undefined where the resulting spectrum
+is zero.
+
+The constraint covers the angle-integrated spectrum on the native grid.
+The angular distribution, the reconstructed slice and the continuous radial
+basis between sampled energies are unconstrained. Compare peak yields and
+detector residuals when assessing its effect on experimental data.
+
+Pass the same option to `pbasex_shots` to obtain [bootstrap error bars
+from constrained refits](shot-uncertainties.md#bootstrap-a-nonnegative-spectrum).
+`pbasex_counts` propagates errors for the linear fit, and
+`pbasex_shot_yields` reports additive contributions from the linear fit.
+
+### Fit a nonnegative density on a polar grid
+
+```julia
+fit = pbasex(aligned_image; basis=basis_path, center=(column, row),
+             reg=10.0, nonnegative=:density, constraint_angles=0:5:180)
+```
+
+At each basis radius $r_j$, the solver evaluates the fitted density using
+the radial functions $g_k$ from the basis file and the Legendre polynomials
+of the fit:
+
+$$
+f(r_j,\theta_m) =
+\frac{1}{4\pi}\sum_{k,\ell} c_{k\ell}\,g_k(r_j)P_\ell(\cos\theta_m).
+$$
+
+The fit minimizes the same detector residual plus regularization penalty
+subject to $f(r_j,\theta_m)\geq 0$ at each selected pair. The isotropic
+component is also constrained at every radius, so the sampled spectrum
+is nonnegative even for a sparse custom angle grid. At the origin the
+polar angle is undefined and the fit constrains only the isotropic term,
+consistent with the central-slice convention.
+
+The returned spectrum, betas, projection and slice all come from the
+refitted coefficients. Positivity on the grid holds to numerical
+tolerance. Values between constrained radii or angles, including Cartesian
+slice pixels between polar grid points, can still be negative. Use a finer
+`constraint_angles` grid to constrain more directions. Half-plane fits
+with odd orders use both hemispheres, with 0° along the positive symmetry
+axis and 180° along the negative axis.
+
+[Bootstrap the density constraint](shot-uncertainties.md#bootstrap-a-nonnegative-density)
+with `pbasex_shots`.
 
 ### Physical units and peak yields
 

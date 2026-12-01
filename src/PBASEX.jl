@@ -14,6 +14,8 @@ include("central_slice_basis.jl")
 include("pbasex_types.jl")
 include("angular_distributions.jl")
 include("counting_errors.jl")
+include("spectrum_constraints.jl")
+include("density_constraints.jl")
 include("inversion.jl")
 include("shot_uncertainties.jl")
 

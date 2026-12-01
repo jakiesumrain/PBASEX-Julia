@@ -10,6 +10,10 @@ using ..CountingErrors: window_integrals
 using ..AngularDistributions: requested_angles, angular_grid
 using ..MathUtils: detector_dimensions, axial_coordinates
 using ..ImageProcessing: fold_quadrants, rotation_turns, rotated_grid
+using ..SpectrumConstraints: spectrum_constraint, requires_spectrum_constraint,
+                             nonnegative_coefficients, clean_spectrum_boundary!
+using ..DensityConstraints: density_constraint_angles, density_grid, density_adjustment_plan,
+                            nonnegative_density_coefficients
 
 # For each physical pixel, store its unique folded row and its contribution
 # to that row. Multiple occurrences at quadrant axes add before averaging.
@@ -313,13 +317,15 @@ function shot_basis_setup(f, layout, filter, turns, geometry, alpha, reg)
     size(frk) == (nk,length(x)) && 0 < length(S) <= min(pixels,nk*nl) &&
         size(U) == (pixels,length(S)) && size(V) == (nk*nl,length(S)) ||
         throw(ArgumentError("Inconsistent basis dimensions"))
-    radial = frk .* transpose(x ./ (2scale))
+    energy_jacobian = x ./ (2scale)
+    radial = frk .* transpose(energy_jacobian)
     lookup,fraction,coverage = fold_lookup(layout.shape,layout.center,length(x),basis_geometry,filter)
     lookup,fraction = rotr90(lookup,turns),rotr90(fraction,turns)
     saved_mask = haskey(f,"weights") ? read(f,"weights") : nothing
     isequal(coverage,saved_mask) || throw(ArgumentError("Basis coverage differs from shot geometry"))
     h = inverse_filter(S,reg,pixels,nk*nl)
-    return (; U, S, V, nk, orders, pixels, radial, energy, lookup, fraction, h, geometry=basis_geometry)
+    return (; U, S, V, nk, orders, pixels, radial, frk, x, energy, energy_jacobian,
+             lookup, fraction, h, geometry=basis_geometry)
 end
 
 function shot_window_coordinates(fit, windows, order_count)
@@ -347,6 +353,53 @@ function shot_detector_responses(U, columns, resident, coordinates)
         mul!(responses,resident,coordinates)
     end
     return responses
+end
+
+function constrained_shot_profiles(fit, projected, draws, runs, block, replicates, seed, reg, density_angles)
+    (; S, V, nk, radial, energy, h, orders) = fit
+    grid = isnothing(density_angles) ? nothing : density_grid(fit.frk, fit.x, orders, density_angles)
+    constraint = isnothing(grid) ? spectrum_constraint(S, V, radial, h, reg; use_active_set=true) :
+        density_adjustment_plan(S, V, h, reg, grid; dense_solver=true)
+    coordinate_totals = transpose(projected)
+    pooled = vec(sum(coordinate_totals; dims=2))
+    samples = isnothing(draws) ?
+        resample_totals(coordinate_totals, runs, block, replicates, seed) : coordinate_totals * draws
+    profiles = Matrix{Float64}(undef, length(energy) * length(orders), replicates + 1)
+    for draw in 0:replicates
+        coordinates = iszero(draw) ? pooled : view(samples, :, draw)
+        coefficients = V * (h .* coordinates)
+        profile = reshape(view(profiles, :, draw + 1), length(energy), length(orders))
+        spectrum = view(profile, :, 1)
+        if !isnothing(grid)
+            coefficients = nonnegative_density_coefficients(coefficients, grid, constraint)
+            mul!(profile, fit.frk', reshape(coefficients, nk, :))
+            profile .*= fit.energy_jacobian
+            # The solver checked the isotropic term before the energy conversion.
+            spectrum .= max.(0.0, spectrum)
+        else
+            mul!(profile, radial', reshape(coefficients, nk, :))
+            if requires_spectrum_constraint(spectrum)
+                reference = copy(spectrum)
+                coefficients = nonnegative_coefficients(coefficients, reference, constraint)
+                mul!(profile, radial', reshape(coefficients, nk, :))
+                clean_spectrum_boundary!(spectrum, reference)
+            end
+        end
+    end
+    return profiles
+end
+
+function shot_window_profiles(profiles, energy, windows, order_count)
+    components = zeros(order_count * length(windows), size(profiles, 2))
+    for (i, window) in enumerate(windows)
+        _, integrals = window_integrals(energy, window)
+        for order in 1:order_count
+            source = (order - 1) * length(energy) .+ (1:length(energy))
+            target = (i - 1) * order_count + order
+            mul!(view(components, target:target, :), transpose(integrals), view(profiles, source, :))
+        end
+    end
+    return view(components, :, 1), view(components, :, 2:size(components, 2))
 end
 
 """
@@ -406,7 +459,7 @@ function pbasex_shot_yields(checkpoint; basis, windows, geometry=nothing, center
 end
 
 """
-    pbasex_shots(checkpoint; basis, windows, angles=nothing, options...)
+    pbasex_shots(checkpoint; basis, windows, angles=nothing, nonnegative=:none, options...)
 
 Estimate integrated electron yields and anisotropies from a schema-1 corrected
 event checkpoint with a whole-shot bootstrap.
@@ -423,6 +476,13 @@ event checkpoint with a whole-shot bootstrap.
 - `shot_weights` gives fixed multipliers in roster order. `run_ids` identifies
   consecutive runs. Set `block_length` for within-run moving-block resampling.
 - `replicates`, `confidence`, and `rng` control bootstrap inference.
+- `nonnegative=:spectrum` refits the pooled data and each bootstrap draw
+  subject to the sampled spectrum constraint in `pbasex`. It projects the
+  shots into the SVD basis once and reuses each refit across all windows.
+  The default `:none` uses the linear fit.
+- `nonnegative=:density` enforces density nonnegativity at each native radius
+  and each angle in `constraint_angles` (degrees, default `0:5:180`) in
+  the pooled fit and every draw. Use `angles` separately for output.
 - `window_batch`, `basis_chunk_bytes`, and `event_chunk` bound read/work batches.
 - `resident_u=true` reads the complete left singular-vector matrix once.
   `reuse_shot_work=true` folds events once and caches bootstrap draws.
@@ -453,7 +513,10 @@ function pbasex_shots(checkpoint; basis, windows, geometry=nothing, center=nothi
         basis_chunk_bytes::Int=64*1024^2, event_chunk::Int=65536,
         resident_u::Union{Bool,Nothing}=nothing, reuse_shot_work::Union{Bool,Nothing}=nothing,
         memory_budget_bytes::Union{Int,Nothing}=nothing, project_shots::Bool=false,
-        angles=nothing, normalize_angular::Bool=false)
+        angles=nothing, normalize_angular::Bool=false, nonnegative=:none, constraint_angles=nothing)
+    density_angles = density_constraint_angles(nonnegative, constraint_angles)
+    constrained = nonnegative !== :none
+    project_basis = project_shots || constrained
     replicates >= 2 && 0 < confidence < 1 && min(block_length,window_batch,basis_chunk_bytes,event_chunk)>0 ||
         throw(ArgumentError("Invalid bootstrap or chunk settings"))
     isnothing(memory_budget_bytes) || memory_budget_bytes >= 0 ||
@@ -493,14 +556,23 @@ function pbasex_shots(checkpoint; basis, windows, geometry=nothing, center=nothi
                 batch_terms = Int128(window_batch) * nl
                 # Allow two batches of work in memory and estimate vector capacity
                 # for the event cache from the full, unfiltered event count.
-                response_rows = project_shots ? 0 : pixels
+                response_rows = project_basis ? 0 : pixels
                 work = 16 * batch_terms * (Int128(response_rows) + length(S) + shots + replicates) +
                        32 * Int128(min(event_count, event_chunk))
                 cache = 8 * Int128(shots) * replicates
-                if project_shots
+                if project_basis
                     work += 96 * Int128(event_count) + 8 * Int128(shots) * length(S)
                 else
                     cache += 32 * Int128(event_count) + 128 * Int128(shots)
+                end
+                if constrained
+                    work += 8 * (Int128(replicates) + 1) * (length(S) + length(fit.energy) * nl)
+                end
+                if !isnothing(density_angles)
+                    # The whitening map and sampled radial responses can
+                    # include all coefficient directions at positive reg.
+                    coefficients = Int128(size(fit.V, 1))
+                    work += 8 * coefficients * (coefficients + length(fit.energy) * nl)
                 end
                 if keep_replicates
                     work += 8 * Int128(replicates) * nl * length(limits)
@@ -517,27 +589,34 @@ function pbasex_shots(checkpoint; basis, windows, geometry=nothing, center=nothi
             else
                 something(resident_u, false), something(reuse_shot_work, false)
             end
-            resident = load_u && !project_shots ? read(U) : nothing
-            projected = project_shots ? project_shot_coordinates(U,load_u ? length(S) : columns,
+            resident = load_u && !project_basis ? read(U) : nothing
+            projected = project_basis ? project_shot_coordinates(U,load_u ? length(S) : columns,
                 file,layout,ids,index,weights,lookup,fraction,event_chunk) : nothing
-            events = cache_shots && !project_shots ?
+            events = cache_shots && !project_basis ?
                 folded_events(file,layout,ids,index,weights,lookup,fraction,event_chunk) : nothing
             draws = cache_shots ? bootstrap_draws(length(ids),runs,block_length,replicates,seed) : nothing
+            profiles = constrained ?
+                constrained_shot_profiles(fit, projected, draws, runs, block_length, replicates, seed, reg,
+                                          density_angles) : nothing
             summaries = NamedTuple[]
             for first_window in 1:window_batch:length(limits)
                 batch = limits[first_window:min(end,first_window+window_batch-1)]
-                coordinates = shot_window_coordinates(fit, batch, nl)
-                totals = if isnothing(projected)
-                    responses = shot_detector_responses(U, columns, resident, coordinates)
-                    isnothing(events) ?
-                        shot_totals(file,layout,ids,index,weights,lookup,fraction,responses,event_chunk) :
-                        shot_totals(events,responses)
+                pooled, samples = if constrained
+                    shot_window_profiles(profiles, fit.energy, batch, nl)
                 else
-                    transpose(coordinates) * transpose(projected)
+                    coordinates = shot_window_coordinates(fit, batch, nl)
+                    totals = if isnothing(projected)
+                        responses = shot_detector_responses(U, columns, resident, coordinates)
+                        isnothing(events) ?
+                            shot_totals(file,layout,ids,index,weights,lookup,fraction,responses,event_chunk) :
+                            shot_totals(events,responses)
+                    else
+                        transpose(coordinates) * transpose(projected)
+                    end
+                    samples = isnothing(draws) ?
+                        resample_totals(totals,runs,block_length,replicates,seed) : totals * draws
+                    vec(sum(totals;dims=2)), samples
                 end
-                samples = isnothing(draws) ?
-                    resample_totals(totals,runs,block_length,replicates,seed) : totals * draws
-                pooled = vec(sum(totals;dims=2))
                 for (i,w) in enumerate(batch)
                     rows = (i-1)*nl+1:i*nl
                     summary = window_summary(Tuple(w),view(pooled,rows),view(samples,rows,:),

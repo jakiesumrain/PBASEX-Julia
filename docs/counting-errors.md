@@ -217,6 +217,10 @@ Use `pbasex_shots` when each corrected electron retains its shot ID. The
 estimate pools the angular contributions from all shots. The bootstrap
 resamples whole shots and takes each beta ratio after summation. Its spread
 includes counting fluctuations and the variation between observed shots.
+Set `nonnegative=:spectrum` to
+[refit each draw with a nonnegative spectrum](shot-uncertainties.md#bootstrap-a-nonnegative-spectrum).
+Set `nonnegative=:density` to
+[constrain the reconstructed density on a polar grid](shot-uncertainties.md#bootstrap-a-nonnegative-density).
 
 ```julia
 using PBASEX, Random

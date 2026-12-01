@@ -12,11 +12,12 @@ recorded. It keeps events from the same shot together. A bright shot, an
 empty shot, or a shot with an unusual angular distribution enters a simulated
 repeat as a whole.
 
-The calculation has two parts. First, determine how much **each shot**
+The default calculation has two parts. First, determine how much **each shot**
 contributed to the fitted angular components in each energy interval.
 Second, draw shots with replacement, sum those contributions, and form the
 observables again. The first part is linear. The division that produces
-each beta happens after the sum.
+each beta happens after the sum. For a constrained fit, see
+[Bootstrap a nonnegative spectrum](#bootstrap-a-nonnegative-spectrum).
 
 ## 1. A three-shot example
 
@@ -218,6 +219,8 @@ the [checkpoint schema and memory controls](counting-errors.md#shot-resolved-unc
 | `windows` | Required. Supply one or more `(low, high)` pairs within the native energy range in the units of `alpha`. Windows can overlap and their limits can lie between samples. Results follow input order. |
 | `angles`, `normalize_angular` | To report angular densities, supply polar angles in degrees from 0 to 180 with respect to the positive axis after rotation. Set `normalize_angular=true` to also report a unit-integral density. |
 | `alpha`, `reg` | Default to 1 and 0. For shots, `alpha` is energy per squared **detector pixel**. For counts, it is energy per squared **histogram bin**. If the checkpoint has $d$ bins per detector pixel, use `alpha_counts = alpha_shots / d^2` for its pooled histogram. Use the same regularization in both fits. |
+| `nonnegative` | Defaults to `:none`, the linear fit. Use `:spectrum` to constrain the sampled spectrum or `:density` to constrain the sampled density in the pooled fit and each draw. |
+| `constraint_angles` | Polar angles in degrees for `nonnegative=:density`. Defaults to `0:5:180`. The `angles` keyword still selects the angles returned in an angular distribution. |
 | `geometry`, `quadrant_filter` | Shots infer geometry from the basis. Counts default to `:quadrant`. Set `geometry=:half_plane` in shared settings for half-plane fits. Four entries select top-right, top-left, bottom-left and bottom-right **after** rotation. The default selects all four. |
 | `replicates`, `confidence`, `rng` | Defaults are 1000 draws, 0.95 and Julia's default RNG. Supply `rng=Xoshiro(42)` for reproducible draws. Increasing the number of draws reduces Monte Carlo variation in estimated SEs and percentiles. |
 | `run_ids`, `block_length` | With no run IDs the roster is one run. A change of ID starts a new run. The default block length of 1 draws individual shots. Use a longer block for serial correlation and retain the acquisition order. |
@@ -247,6 +250,96 @@ density per steradian, its pointwise standard errors and percentile
 intervals. Each angle uses the joint Legendre components from the same
 bootstrap draw. The routine evaluates angles in batches and summarizes
 them even with `keep_replicates=false`. [Angular distribution example and output fields](counting-errors.md#angular-distributions-in-an-energy-interval)
+
+### Bootstrap a nonnegative spectrum
+
+```julia
+analysis = pbasex_shots(checkpoint_path; basis=basis_path,
+    windows=[(Ea, Eb), (Ec, Ed)], rotation=90,
+    reg=10.0, nonnegative=:spectrum, resident_u=false,
+    replicates=1000, confidence=0.95, rng=Xoshiro(42))
+```
+
+The constraint changes the fit, so the pixel responses of the linear
+inverse cannot be used to sum fitted window yields from individual shots.
+Rotation, folding and projection onto the basis are still linear. The
+code stores each shot's coordinates $\mathbf u_s = U^\mathsf T F g_s\mathbf n_s$
+once. In draw $b$, it combines them using the same bootstrap multiplicities
+$m_s^{(b)}$:
+
+$$
+\mathbf u^{*(b)} = \sum_s m_s^{(b)}\mathbf u_s.
+$$
+
+With $G=U\Sigma V^\mathsf T$ and $\lambda=\texttt{reg}$, the
+same constrained fit as in `pbasex` can be written in these coordinates:
+
+$$
+\min_{\mathbf c}\;\bigl\|\Sigma V^\mathsf T\mathbf c-\mathbf u^{*(b)}\bigr\|^2
+    +\lambda\|\mathbf c\|^2
+\quad \text{subject to}\quad I_0(E_j;\mathbf c)\geq0
+    \text{ at every sampled energy } E_j .
+$$
+
+The omitted part of the detector residual is orthogonal to $U$ and is
+constant in $\mathbf c$. At zero regularization the fit uses the retained
+singular modes of the ordinary pseudoinverse. The pooled fit uses every
+shot once. Each refit supplies all energy windows and angular observables,
+so overlapping windows, betas and angles retain their pairing across draws.
+
+The solver first tries to find the small set of energy samples that
+bind the fit at zero. Each draw determines its own set. The resulting
+solution must satisfy the optimality conditions for the full problem,
+including nonnegativity across the native energy grid. The code uses a
+full quadratic solve if it cannot verify the candidate.
+
+The output fields and percentile calculation are those of the ordinary
+bootstrap. Near zero, fitted yields can accumulate at the boundary, giving
+asymmetric intervals. Beta error bars still require a positive lower yield
+endpoint. These are bootstrap intervals for the constrained estimator.
+
+This mode enables shot projection automatically. `resident_u=false`
+streams the large matrix from disk. The fitted native profiles are stored
+once per draw and reused across window batches. Their storage is about
+$8N_E N_\ell(B+1)$ bytes for $N_E$ energies, $N_\ell$ Legendre orders
+including zero, and $B$ draws, in addition to the projected shots and fit
+workspace.
+
+### Bootstrap a nonnegative density
+
+```julia
+analysis = pbasex_shots(checkpoint_path; basis=basis_path,
+    windows=[(Ea, Eb)], rotation=90, reg=10.0,
+    nonnegative=:density, constraint_angles=0:5:180,
+    angles=0:2:180, replicates=1000, rng=Xoshiro(42))
+```
+
+This fits the pooled shots and each bootstrap draw using the
+[sampled density constraint](usage.md#fit-a-nonnegative-density-on-a-polar-grid).
+Each solve adds violated radius–angle constraints as needed and checks the
+solution on the entire grid. When the active-set solve cannot certify a
+candidate, the bootstrap tries a dense Cholesky factorization. It checks
+feasibility and the optimality gap before accepting that result and uses
+the general quadratic solver as a fallback. Energy windows, betas, angular distributions,
+and their intervals come from those same refits. Output angles in
+`angles` can lie between grid points used by `constraint_angles`, where
+positivity is not enforced.
+
+### Interpret constrained intervals near zero yield
+
+The percentile interval measures sampling variation of the constrained
+fit. A strictly positive lower yield endpoint can occur in a window
+with zero source yield when nearby peaks leak into the reconstruction.
+In the synthetic zero-signal control, the density fit returned a positive
+yield interval and finite $\beta_2$ and $\beta_4$ intervals in all 60
+acquisitions. The expected detector image also produced a positive fitted
+yield there.
+
+For line detection, calibrate against a zero-signal control or a
+background model that includes leakage from nearby peaks. To measure
+how much real signal the constraint retains, inject a line into the
+detector data and compare its recovered yield using the same analysis
+settings. [Repeated-acquisition and injection tests](model-experiment.md#418-independent-checks-of-the-constrained-fits)
 
 ### Per-shot fitted yields in acquisition order
 

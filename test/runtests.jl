@@ -14,6 +14,9 @@ using Test
 @testset "PBASEX.jl" begin
     include("counting_errors.jl")
     include("shot_uncertainties.jl")
+    include("nonnegative_spectrum.jl")
+    include("density_constraints.jl")
+    include("constrained_shots.jl")
 
     @testset "Legendre polynomials" begin
         # Orders 0-4 use closed forms; higher orders use Bonnet's recurrence.
