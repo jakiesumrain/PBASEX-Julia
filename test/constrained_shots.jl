@@ -1,6 +1,32 @@
 using LinearAlgebra: svd
 using Random: Xoshiro
 using Statistics: std, quantile
+using LinearAlgebra: I
+
+@testset "Constrained draws preserve weak shells next to a bright peak" begin
+    # Sufficient statistics for two shots in an orthonormal test basis.
+    # Draws repeat each shot twice, so different inequalities can bind.
+    x = 0:3
+    frk = [0. 1. 0. 0.; 0. 0. 1. 0.; 0. 0. 0. 1.]
+    jacobian = x ./ 2
+    fit = (; S=ones(6), V=Matrix{Float64}(I, 6, 6), nk=3, h=ones(6), frk, x,
+           radial=frk .* jacobian', energy=x.^2, energy_jacobian=jacobian, orders=[0,2])
+    draws = [2. 0.; 0. 2.]
+    for angles in (nothing, 0:5:180)
+        projected = [-2. 1. 1e12 0. 0.5 0.; 1. 2. 1e12 4. 1. 0.]
+        result = PBASEX.ShotUncertainties.constrained_shot_profiles(
+            fit, projected, draws, [1:2], 1, 2, UInt64(1), 0., angles)
+        profiles = reshape(result, length(x), 2, :)
+        @test profiles[3, 1, :] ≈ [3., 2., 4.]
+        @test profiles[3, 2, :] ./ profiles[3, 1, :] ≈ fill(0.5, 3)
+        if isnothing(angles)
+            @test profiles[2, 1, :] ≈ [0., 0., 1.]
+        else
+            # The second draw's weak shell has unconstrained beta₂ = 4.
+            @test profiles[2, 2, 3] / profiles[2, 1, 3] ≈ 2.
+        end
+    end
+end
 
 @testset "Constrained shot bootstrap matches pooled and per-draw refits" begin
     mktempdir() do directory

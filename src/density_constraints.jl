@@ -25,12 +25,14 @@ function density_grid(radial_basis, radii, orders, angles)
     grid = all(iseven, orders) ? unique(min.(angles, 180 .- angles)) : angles
     T = eltype(radial_basis)
     angular = hcat(T.(iszero.(orders)), [leg(order, T(cosd(a))) for order in orders, a in grid])
-    return (; radial_basis, angular, origin=findfirst(iszero, radii))
+    return (; radial_basis, angular, abs_radial=abs.(radial_basis), abs_angular=abs.(angular),
+            origin=findfirst(iszero, radii))
 end
 
-function sampled_density(coefficients, grid)
-    radial_profiles = grid.radial_basis' * reshape(coefficients, size(grid.radial_basis, 1), :)
-    values = radial_profiles * grid.angular
+function sampled_density(coefficients, grid; absolute_terms=false)
+    radial, angular = absolute_terms ? (grid.abs_radial, grid.abs_angular) : (grid.radial_basis, grid.angular)
+    radial_profiles = radial' * reshape(coefficients, size(radial, 1), :)
+    values = radial_profiles * angular
     if !isnothing(grid.origin)
         # The central slice uses only the isotropic term at the origin.
         values[grid.origin, :] .= radial_profiles[grid.origin, 1]
@@ -70,7 +72,7 @@ function positive_step(values, direction, fraction)
     return step
 end
 
-function dense_projection_adjustment(baseline, normals, gram)
+function dense_projection_adjustment(baseline, normals, gram; tolerance=1e-10)
     # In the dual, minimize (λ' * gram * λ)/2 + baseline' * λ for λ ≥ 0.
     # The primal correction is normals' * λ. A predictor–corrector step
     # only needs one positive-definite dense factorization per iteration.
@@ -78,7 +80,6 @@ function dense_projection_adjustment(baseline, normals, gram)
     modeled_slack = baseline + gram * multipliers
     slack = max.(modeled_slack, one(eltype(baseline)))
     hessian = similar(gram)
-    tolerance = 1e-10
     for _ in 1:32
         if all(>=(0), multipliers) && minimum(modeled_slack) >= -tolerance &&
            dot(multipliers, abs.(modeled_slack)) <= tolerance
@@ -119,7 +120,7 @@ function dense_projection_adjustment(baseline, normals, gram)
     return nothing
 end
 
-function selected_density_adjustment(plan, grid, points, baseline)
+function selected_density_adjustment(plan, grid, points, baseline; tolerance=1e-10)
     normals = selected_density_normals(plan, grid, points)
     row_norms = norm.(eachrow(normals))
     all(>(0), row_norms) || error("No coefficient direction for a violated density constraint")
@@ -128,12 +129,12 @@ function selected_density_adjustment(plan, grid, points, baseline)
     scale = -minimum(limits)
     limits ./= scale
     gram = normals * normals'
-    adjustment = active_set_adjustment(limits, normals, gram)
+    adjustment = active_set_adjustment(limits, normals, gram; tolerance)
     if isnothing(adjustment) && plan.dense_solver
-        adjustment = dense_projection_adjustment(limits, normals, gram)
+        adjustment = dense_projection_adjustment(limits, normals, gram; tolerance)
     end
     if isnothing(adjustment)
-        (; solver, factor, dimensions) = projection_solver(normals)
+        (; solver, factor, dimensions) = projection_solver(normals; tolerance)
         reduced = solve_projection!(solver, limits)
         coordinates = zeros(eltype(normals), size(normals, 2))
         coordinates[1:dimensions] .= reduced
@@ -148,30 +149,47 @@ function nonnegative_density_coefficients(coefficients, grid, plan)
     minimum(baseline) >= 0 && return coefficients
 
     T = eltype(coefficients)
-    tolerance = max(32 * eps(T), T(1e-9)) * maximum(abs, baseline)
+    # Each inequality has its own scale. The sum of absolute radial and
+    # angular terms bounds cancellation in its evaluation. Keep the local
+    # starting scale when a sizable correction takes a row down to zero.
+    baseline_terms = sampled_density(abs.(coefficients), grid; absolute_terms=true)
+    tolerance = 32eps(T) .* baseline_terms
     points = CartesianIndex{2}[]
     candidate = coefficients
     values = baseline
     enforced = falses(size(baseline))
-    while minimum(values) < -tolerance
+    solver_tolerance = 1e-10
+    while true
+        excess = values .+ tolerance
+        worst = argmin(excess)
+        excess[worst] >= 0 && return candidate
         previous_count = length(points)
         # Add the most negative unchecked angle at each radius. A feasible
         # minimizer of this subset also minimizes the full constrained fit.
+        excess[enforced] .= Inf
         for radius in axes(values, 1)
-            angle = argmin(view(values, radius, :))
+            angle = argmin(view(excess, radius, :))
             point = CartesianIndex(radius, angle)
-            if values[point] < -tolerance && !enforced[point]
+            if excess[point] < 0
                 push!(points, point)
                 enforced[point] = true
             end
         end
-        length(points) > previous_count || error("Density refit failed the sampled-grid feasibility check")
-        adjustment = selected_density_adjustment(plan, grid, points, baseline)
+        if length(points) == previous_count
+            # A solver residual can pass in normalized coordinates but fail
+            # at a weak physical sample. Refit the same objective more accurately.
+            if solver_tolerance <= 1e-13
+                error("Density refit failed at grid index $worst: value $(values[worst]), tolerance $(tolerance[worst])")
+            end
+            solver_tolerance = 1e-13
+        end
+        adjustment = selected_density_adjustment(plan, grid, points, baseline; tolerance=solver_tolerance)
         candidate = T.(coefficients + plan.coefficient_map * adjustment)
         values = sampled_density(candidate, grid)
         all(isfinite, values) || error("Density refit returned nonfinite sampled values")
+        candidate_terms = sampled_density(abs.(candidate), grid; absolute_terms=true)
+        tolerance = 32eps(T) .* (baseline_terms .+ candidate_terms) .+ T(1e-9) .* abs.(baseline)
     end
-    return candidate
 end
 
 end # module DensityConstraints

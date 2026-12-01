@@ -23,7 +23,7 @@ function coefficient_adjustment_map(S, V, singular_filter, regularization)
     return coefficient_map
 end
 
-function projection_solver(normals::AbstractMatrix{W}) where W
+function projection_solver(normals::AbstractMatrix{W}; tolerance=1e-10) where W
     # Only adjustments in the span of the constraint normals can improve the
     # solution. QR gives orthonormal coordinates there and a small QP.
     factor = qr(transpose(normals))
@@ -31,8 +31,8 @@ function projection_solver(normals::AbstractMatrix{W}) where W
     constraint_matrix = -sparse(constraint_rows)
     dimensions = size(constraint_matrix, 2)
     solver = Clarabel.Solver{W}()
-    settings = Clarabel.Settings{W}(verbose=false, tol_feas=W(1e-10),
-                                   tol_gap_abs=W(1e-10), tol_gap_rel=W(1e-10),
+    settings = Clarabel.Settings{W}(verbose=false, tol_feas=W(tolerance),
+                                   tol_gap_abs=W(tolerance), tol_gap_rel=W(tolerance),
                                    presolve_enable=false)
     Clarabel.setup!(solver, spdiagm(0 => ones(W, dimensions)), zeros(W, dimensions),
                     constraint_matrix, zeros(W, size(normals, 1)),
@@ -40,12 +40,36 @@ function projection_solver(normals::AbstractMatrix{W}) where W
     return (; solver, factor, constraint_rows, dimensions)
 end
 
-function solve_projection!(solver, baseline)
+function solve_projection!(solver, baseline; binding=nothing)
     Clarabel.update_b!(solver, baseline)
     solution = Clarabel.solve!(solver)
     solution.status == Clarabel.SOLVED ||
         error("Nonnegative fit did not converge ($(solution.status))")
+    if !isnothing(binding)
+        # A resolved positive dual multiplier identifies a binding inequality.
+        # The caller also checks the residual in the original bin's units.
+        binding .= solution.z .> max.(sqrt(eps(eltype(baseline))), solution.s)
+    end
     return solution.x
+end
+
+function solve_spectrum_projection(constraint, baseline, binding)
+    (; solver, normals) = constraint
+    # Solve only violated rows first. This keeps far-away positive bins
+    # out of the solver RHS even for corrections near machine precision.
+    # A feasible minimizer of the relaxed problem also solves the full QP.
+    selected = baseline .< 0
+    while !all(selected)
+        subset = projection_solver(normals[selected, :])
+        d = solve_projection!(subset.solver, baseline[selected]; binding=view(binding, selected))
+        correction = zeros(eltype(d), size(normals, 2))
+        correction[1:length(d)] .= d
+        correction = subset.factor.Q * correction
+        violated = .!selected .& (baseline .+ normals * correction .< 0)
+        any(violated) || return correction
+        selected .|= violated
+    end
+    return solve_projection!(solver, baseline; binding)
 end
 
 function spectrum_constraint(S, V, energy_basis, singular_filter, regularization;
@@ -60,16 +84,17 @@ function spectrum_constraint(S, V, energy_basis, singular_filter, regularization
     normals = constraints[rows, :] ./ row_norms[rows]
     (; solver, factor, constraint_rows, dimensions) = projection_solver(normals)
     reduced_map = coefficient_map * (factor.Q * Matrix{W}(I, size(coefficient_map, 2), dimensions))
-    active_set = use_active_set ? (; normals=constraint_rows, gram=constraint_rows * constraint_rows') : nothing
-    return (; solver, rows, row_norms=row_norms[rows], reduced_map, active_set)
+    gram = use_active_set ? constraint_rows * constraint_rows' : nothing
+    return (; solver, normals=constraint_rows, rows, row_norms=row_norms[rows], reduced_map,
+            abs_basis=abs.(energy_basis), gram)
 end
 
-function active_set_adjustment(baseline, normals, gram)
+function active_set_adjustment(baseline, normals, gram; binding=nothing, tolerance=1e-10)
     # Project zero onto {d : baseline + normals*d ≥ 0}. The binding
     # constraints determine the correction, and their Gram matrix is fixed.
     active = baseline .< 0
     slack = similar(baseline)
-    tolerance = 1e-10
+    slack_tolerance = tolerance .* min.(one(eltype(baseline)), abs.(baseline))
     for _ in 1:16
         rows = findall(active)
         isempty(rows) && return nothing
@@ -91,12 +116,15 @@ function active_set_adjustment(baseline, normals, gram)
         all(isfinite, slack) || return nothing
         binding_slack = view(slack, rows)
         maximum(abs, binding_slack) <= tolerance || return nothing
-        if minimum(slack) >= -tolerance
+        violated = slack .< .-slack_tolerance
+        if !any(violated)
             abs(dot(multipliers, binding_slack)) <= tolerance * (1 + sum(abs2, correction)) ||
                 return nothing
+            isnothing(binding) || (binding[rows] .= multipliers .> 0)
             return correction
         end
-        active .|= slack .< -tolerance
+        all(active[violated]) && return nothing
+        active .|= violated
     end
     # A singular, ill-conditioned, or cycling working set uses the full QP.
     return nothing
@@ -108,29 +136,38 @@ function requires_spectrum_constraint(spectrum)
     return minimum(spectrum) < 0
 end
 
-function nonnegative_coefficients(coefficients, spectrum, constraint)
+function spectrum_roundoff(constraint, coefficients)
+    basis = constraint.abs_basis
+    local_scale = basis' * abs.(view(coefficients, axes(basis, 1)))
+    return (32eps(eltype(coefficients))) .* local_scale
+end
+
+function nonnegative_coefficients(coefficients, spectrum, constraint; binding=falses(length(spectrum)))
     isnothing(constraint) && error("No coefficient directions are available for the spectrum constraint")
-    (; solver, rows, row_norms, reduced_map, active_set) = constraint
+    (; rows, row_norms, reduced_map, normals, gram) = constraint
+    # Cancellation in the local radial sum may already explain a negative
+    # sign. Never use another radius's intensity to make this decision.
+    any(spectrum .< .-spectrum_roundoff(constraint, coefficients)) || return coefficients
     baseline = spectrum[rows] ./ row_norms
     correction_scale = -minimum(baseline)
     baseline ./= correction_scale
-    correction = isnothing(active_set) ? nothing :
-        active_set_adjustment(baseline, active_set.normals, active_set.gram)
+    selected_binding = falses(length(rows))
+    correction = isnothing(gram) ? nothing :
+        active_set_adjustment(baseline, normals, gram; binding=selected_binding)
     if isnothing(correction)
-        correction = solve_projection!(solver, baseline)
+        correction = solve_spectrum_projection(constraint, baseline, selected_binding)
     end
-
+    binding[rows] .= selected_binding
     return eltype(coefficients).(coefficients + reduced_map * (correction .* correction_scale))
 end
 
-function clean_spectrum_boundary!(spectrum, reference)
+function clean_spectrum_boundary!(spectrum, reference; binding=falses(length(spectrum)), roundoff=0)
     T = eltype(spectrum)
-    tolerance = max(32 * eps(T), T(1e-9)) * max(maximum(abs, reference), maximum(abs, spectrum))
-    all(isfinite, spectrum) && minimum(spectrum) >= -tolerance ||
+    tolerance = roundoff .+ max(32eps(T), T(1e-9)) .* abs.(reference)
+    all(isfinite, spectrum) && all(spectrum .>= .-tolerance) ||
         error("Nonnegative spectrum fit returned an infeasible spectrum")
-    # Round solver and floating-point residuals at the zero boundary. All
-    # substantial changes come from the constrained coefficient solve.
-    spectrum[abs.(spectrum) .<= tolerance] .= zero(T)
+    # Preserve every positive nonbinding bin, including its beta denominator.
+    spectrum[(spectrum .< 0) .| (binding .& (spectrum .<= tolerance))] .= zero(T)
     return spectrum
 end
 

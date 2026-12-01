@@ -151,6 +151,11 @@ Otherwise the constraint can change the coefficients, both reconstructed
 images and the anisotropies. Betas are undefined where the resulting spectrum
 is zero.
 
+Near zero, the fit checks the numerical precision of the radial sum at
+each energy. A positive sample that does not bind the constraint keeps
+its fitted value, even beside a much brighter peak. Its beta can still
+have a large statistical uncertainty when the isotropic yield is weak.
+
 The constraint covers the angle-integrated spectrum on the native grid.
 The angular distribution, the reconstructed slice and the continuous radial
 basis between sampled energies are unconstrained. Compare peak yields and
@@ -184,8 +189,10 @@ polar angle is undefined and the fit constrains only the isotropic term,
 consistent with the central-slice convention.
 
 The returned spectrum, betas, projection and slice all come from the
-refitted coefficients. Positivity on the grid holds to numerical
-tolerance. Values between constrained radii or angles, including Cartesian
+refitted coefficients. The feasibility check uses the radial and angular
+terms at each sample and the precision of the returned coefficients.
+Roundoff can leave a small negative residual at a binding constraint.
+Values between constrained radii or angles, including Cartesian
 slice pixels between polar grid points, can still be negative. Use a finer
 `constraint_angles` grid to constrain more directions. Half-plane fits
 with odd orders use both hemispheres, with 0° along the positive symmetry

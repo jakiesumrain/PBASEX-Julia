@@ -1,3 +1,5 @@
+using LinearAlgebra: I
+
 @testset "Optional spectrum nonnegativity" begin
     mktempdir() do dir
         # The basis has one positive-energy constraint, c₁+c₂ ≥ 0. The
@@ -61,12 +63,81 @@
     end
 end
 
+@testset "A bright shell does not set another bin's zero" begin
+    mktempdir() do dir
+        x, k, l = 0:3, collect(1.:3.), [0, 2]
+        U = Matrix{Float64}(I, 16, 6)
+        V = Matrix{Float64}(I, 6, 6)
+        radial(r, center, _) = max(0., 1 - abs(r - center))
+        frk = [radial(r, center, nothing) for center in k, r in x]
+        Ginv = build_central_slice_basis(x, k, l, radial, [1.])
+        basis = joinpath(dir, "shells.h5")
+        data = BASISData{Float64}(; x, k, l, U, S=ones(6), V, frk, Ginv)
+        @test PBASEX.PBASEXTypes.save_basis_data(data, basis, nothing)
+        image(c) = unfold_quadrant(reshape(U*c, 4, 4); quadrant_count=1)
+
+        for T in (Float32, Float64)
+            # Each bin has its own coefficient. The negative value in the
+            # first bin must leave the positive middle bin and its beta intact.
+            weak = T === Float32 ? 1. : 1e-4
+            spectrum = pbasex(T.(image([-1., weak, 1e6, 0., 0.5weak, 0.])); basis,
+                              nonnegative=:spectrum, make_images=false)
+            @test spectrum.IE[2] == 0
+            @test spectrum.IE[3] ≈ weak
+            @test spectrum.betas[3, 1] ≈ 0.5
+            @test spectrum.IE[3] == spectrum.coefficients[2, 1]
+
+            # At 90 degrees the condition is c₀ - c₂/2 ≥ 0. The orthogonal
+            # projection of (1,4) on this boundary is (1.8,3.6).
+            density = pbasex(T.(image([1., 1., 1e6, 4., 0., 0.])); basis, nonnegative=:density)
+            @test density.coefficients[1, :] ≈ T[1.8, 3.6]
+            @test density.betas[2, 1] ≈ T(2)
+            @test minimum(density.inverted_image) >= -8eps(T)
+        end
+    end
+end
+
+@testset "Spectrum projection with a roundoff-size violation" begin
+    sc = PBASEX.SpectrumConstraints
+    # Duplicate binding rows exercise the QP fallback. The independent
+    # positive row is seventeen orders of magnitude farther from zero.
+    basis = [1. 1. 0. 0.; 0. 0. 1. 0.; 0. 0. 0. 1.]
+    for fast in (true, false)
+        plan = sc.spectrum_constraint(ones(3), Matrix{Float64}(I, 3, 3), basis, ones(3), 0.;
+                                      use_active_set=fast)
+        c = [-1e-17, 1., 1e-30]
+        fitted = sc.nonnegative_coefficients(c, basis' * c, plan)
+        @test abs(fitted[1]) < 1e-25
+        @test fitted[2:end] == c[2:end]
+    end
+    mktempdir() do dir
+        x = 0:15
+        basis = joinpath(dir, "gaussians.h5")
+        b = BASISData{Float64}(basis; x, k=Float64.(x), l=[0, 2], params=[0.6], make_images=false)
+        for center in (4, 8, 12)
+            c = zeros(length(x), 2)
+            c[center, :] .= (1000., 400.)
+            projected = b.U * (b.S .* (b.V' * vec(c)))
+            image = unfold_quadrant(reshape(projected, length(x), :); quadrant_count=1)
+            fit = pbasex(image; basis, nonnegative=:spectrum, make_images=false)
+            @test minimum(fit.IE) >= 0
+            @test fit.coefficients ≈ c rtol=1e-8
+        end
+    end
+end
+
 @testset "Active constraints give the full optimum or trigger a full solve" begin
     module_api = PBASEX.SpectrumConstraints
     # Binding the first row also violates the initially feasible second row.
     normals = [1. 0.; -0.6 0.8]
     correction = module_api.active_set_adjustment([-1., 0.3], normals, normals * normals')
     @test correction ≈ [1., 0.375]
+
+    # A separate unit violation must not hide the new violation in a
+    # weak two-dimensional subspace.
+    mixed = [1. 0. 0.; 0. 1. 0.; 0. -0.6 0.8]
+    correction = module_api.active_set_adjustment([-1., -1e-15, 0.3e-15], mixed, mixed * mixed')
+    @test correction[2:3] ≈ [1e-15, 0.375e-15]
 
     # The first row alone satisfies the second row, which was also violated.
     normals = [1. 0.; 0.6 0.8]

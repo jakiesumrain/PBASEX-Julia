@@ -11,7 +11,7 @@ using ..AngularDistributions: requested_angles, angular_grid
 using ..MathUtils: detector_dimensions, axial_coordinates
 using ..ImageProcessing: fold_quadrants, rotation_turns, rotated_grid
 using ..SpectrumConstraints: spectrum_constraint, requires_spectrum_constraint,
-                             nonnegative_coefficients, clean_spectrum_boundary!
+                             nonnegative_coefficients, clean_spectrum_boundary!, spectrum_roundoff
 using ..DensityConstraints: density_constraint_angles, density_grid, density_adjustment_plan,
                             nonnegative_density_coefficients
 
@@ -380,9 +380,10 @@ function constrained_shot_profiles(fit, projected, draws, runs, block, replicate
             mul!(profile, radial', reshape(coefficients, nk, :))
             if requires_spectrum_constraint(spectrum)
                 reference = copy(spectrum)
-                coefficients = nonnegative_coefficients(coefficients, reference, constraint)
+                binding = falses(length(reference))
+                coefficients = nonnegative_coefficients(coefficients, reference, constraint; binding)
                 mul!(profile, radial', reshape(coefficients, nk, :))
-                clean_spectrum_boundary!(spectrum, reference)
+                clean_spectrum_boundary!(spectrum, reference; binding, roundoff=spectrum_roundoff(constraint, coefficients))
             end
         end
     end

@@ -8,7 +8,7 @@ using ..ImageProcessing: fold_quadrants, resize_folded_quadrant, unfold_quadrant
 using ..CountingErrors: summarize_counting_errors
 using ..AngularDistributions: requested_angles
 using ..SpectrumConstraints: spectrum_constraint, requires_spectrum_constraint,
-                             nonnegative_coefficients, clean_spectrum_boundary!
+                             nonnegative_coefficients, clean_spectrum_boundary!, spectrum_roundoff
 using ..DensityConstraints: density_constraint_angles, density_grid, density_adjustment_plan,
                             nonnegative_density_coefficients
 using ..MathUtils: detector_dimensions, axial_coordinates
@@ -143,11 +143,14 @@ function fit_projection(image::AbstractMatrix{T}, basis, geometry, options, wind
     energy_spectrum = energy_profiles[:, 1]
     if nonnegative === :spectrum && requires_spectrum_constraint(energy_spectrum)
         energy_basis = basis_data.frk .* transpose(energy_jacobian)
-        constraint = spectrum_constraint(S, V, energy_basis, singular_value_filter, fit_input.regularization)
-        coefficient_vector = nonnegative_coefficients(coefficient_vector, energy_spectrum, constraint)
+        constraint = spectrum_constraint(S, V, energy_basis, singular_value_filter, fit_input.regularization;
+                                         use_active_set=true)
+        binding = falses(length(energy_spectrum))
+        coefficient_vector = nonnegative_coefficients(coefficient_vector, energy_spectrum, constraint; binding)
         polar_coefficients = reshape(coefficient_vector, radial_count, angular_count)
         energy_profiles = energy_jacobian .* (basis_data.frk' * polar_coefficients)
-        energy_spectrum = clean_spectrum_boundary!(energy_profiles[:, 1], energy_spectrum)
+        energy_spectrum = clean_spectrum_boundary!(energy_profiles[:, 1], energy_spectrum; binding,
+                                                   roundoff=spectrum_roundoff(constraint, coefficient_vector))
     elseif nonnegative === :density
         grid = density_grid(basis_data.frk, radii_pixels, legendre_orders, density_angles)
         plan = density_adjustment_plan(S, V, singular_value_filter, fit_input.regularization, grid)
