@@ -134,8 +134,8 @@ function selected_density_adjustment(plan, grid, points, baseline; tolerance=1e-
         adjustment = dense_projection_adjustment(limits, normals, gram; tolerance)
     end
     if isnothing(adjustment)
-        (; solver, factor, dimensions) = projection_solver(normals; tolerance)
-        reduced = solve_projection!(solver, limits)
+        (; solver, factor, dimensions, constraint_rows) = projection_solver(normals; tolerance)
+        reduced = solve_projection!(solver, constraint_rows, limits; tolerance)
         coordinates = zeros(eltype(normals), size(normals, 2))
         coordinates[1:dimensions] .= reduced
         adjustment = factor.Q * coordinates
@@ -154,9 +154,15 @@ function nonnegative_density_coefficients(coefficients, grid, plan)
     # starting scale when a sizable correction takes a row down to zero.
     baseline_terms = sampled_density(abs.(coefficients), grid; absolute_terms=true)
     tolerance = 32eps(T) .* baseline_terms
+    # Evaluate the QP right-hand side at the precision of its normals. This
+    # keeps nearly coincident angular equalities consistent for Float32 images.
+    W = eltype(plan.coefficient_map)
+    values = baseline
+    if W !== T
+        baseline = sampled_density(W.(coefficients), grid)
+    end
     points = CartesianIndex{2}[]
     candidate = coefficients
-    values = baseline
     enforced = falses(size(baseline))
     solver_tolerance = 1e-10
     while true

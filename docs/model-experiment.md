@@ -1446,6 +1446,11 @@ three signal levels. A missing interval counts as a miss in the table.
 | 250 | $\beta_2$ | 57/60 | 53/60 | 43/60 |
 | 250 | $\beta_4$ | 56/60 | 55/60 | 55/60 |
 
+In the zero-yield control, the spectrum-constrained fit completed all
+15,360 bootstrap refits (60 acquisitions × 256 draws). The weak-window
+yield interval included zero in 19 acquisitions. Thus the other 41
+intervals excluded zero even though the simulated weak line was absent.
+
 ![Yield and beta2 interval coverage and fitted yield in the empty source window across 60 independent acquisitions per signal level](figures/nonnegative-weak-line-coverage.png)
 
 *Figure 32. The left and middle panels show how often nominal 95%

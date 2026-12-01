@@ -1,3 +1,5 @@
+using QuadGK: quadgk
+
 @testset "Sampled density nonnegativity" begin
     mktempdir() do directory
         for (geometry, order, expected) in ((:quadrant, 2, [1.4, 2.8]), (:half_plane, 1, [2., 2.]))
@@ -37,6 +39,40 @@
             @test_throws ArgumentError pbasex(image; basis, geometry, nonnegative=:density, constraint_angles=[])
             @test_throws ArgumentError pbasex(image; basis, geometry, constraint_angles=[90.])
             @test_throws ArgumentError pbasex_counts(image; basis, geometry, nonnegative=:density)
+        end
+    end
+end
+
+@testset "Noiseless isotropic Gaussian density in both output precisions" begin
+    mktempdir() do dir
+        x, center, width = 0:19, 2., 0.6
+        orders = [0, 2, 4]
+        basis = joinpath(dir, "isotropic.h5")
+        b = BASISData{Float64}(basis; x, k=Float64.(x), l=orders, params=[width], make_images=false)
+        # Project the shell directly along the line of sight with the same
+        # radial cutoff. Its 3D amplitude is 1000 and all angular moments vanish.
+        function projected_shell(i, j)
+            R = hypot(i, j)
+            zmax = sqrt(max(0., (center + sqrt(20)*width)^2 - R^2))
+            iszero(zmax) && return 0.
+            integral, _ = quadgk(z -> exp(-0.5*((hypot(R,z)-center)/width)^2), 0., zmax; rtol=1e-8)
+            return 1000integral / (2π)
+        end
+        folded = [projected_shell(i,j) for i in x, j in x]
+        image = unfold_quadrant(folded; quadrant_count=1)
+        expected_spectrum = (x ./ 2) .* 1000 .* exp.(-0.5 .* ((x .- center) ./ width).^2)
+        for T in (Float32, Float64)
+            fit = pbasex(T.(image); basis, reg=0, make_images=false, nonnegative=:density)
+            @test fit isa PBASEXResult{T}
+            # The pseudoinverse retains fewer singular modes in Float32.
+            # Check the observed projection, spectrum and anisotropy at the peak.
+            @test b.U * (b.S .* (b.V' * vec(fit.coefficients))) ≈ vec(folded) rtol=1e-6
+            @test fit.IE ≈ expected_spectrum rtol=2e-4
+            @test maximum(abs, fit.betas[3, :]) < 1e-4
+            grid = PBASEX.DensityConstraints.density_grid(T.(b.frk), x, orders, 0:5:180)
+            values = PBASEX.DensityConstraints.sampled_density(vec(fit.coefficients), grid)
+            @test minimum(values) >= -1000eps(T)
+            @test minimum(fit.IE) >= 0
         end
     end
 end

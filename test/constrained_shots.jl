@@ -1,7 +1,26 @@
 using LinearAlgebra: svd
 using Random: Xoshiro
 using Statistics: std, quantile
-using LinearAlgebra: I
+using LinearAlgebra: I, qr
+
+@testset "Reconstruct a weak binding bin in physical units on every draw" begin
+    # Equal singular values give the Euclidean projection max.(c, 0)
+    # even when the right singular vectors mix the bright and weak bins.
+    rng = Xoshiro(2)
+    n = 8
+    V = Matrix(qr(randn(rng, n, n)).Q)
+    c = [-10., -1e-7, rand(rng, n-2)...]
+    frk = hcat(zeros(n), Matrix{Float64}(I, n, n))
+    x = 0:n
+    fit = (; S=ones(n), V, nk=n, h=ones(n), frk, x, radial=frk .* (x ./ 2)',
+           energy=x.^2, energy_jacobian=x ./ 2, orders=[0])
+    projected = hcat(V' * c, V' * (2c))'
+    draws = [2. 0.; 0. 2.]
+    profiles = PBASEX.ShotUncertainties.constrained_shot_profiles(
+        fit, projected, draws, [1:2], 1, 2, UInt64(1), 0., nothing)
+    @test all(iszero, profiles[2:3, :])
+    @test profiles ≈ (fit.radial' * max.(0., c)) * [3. 2. 4.]
+end
 
 @testset "Constrained draws preserve weak shells next to a bright peak" begin
     # Sufficient statistics for two shots in an orthonormal test basis.

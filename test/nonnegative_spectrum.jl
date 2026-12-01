@@ -1,4 +1,4 @@
-using LinearAlgebra: I
+using LinearAlgebra: I, svd
 
 @testset "Optional spectrum nonnegativity" begin
     mktempdir() do dir
@@ -126,6 +126,32 @@ end
     end
 end
 
+@testset "Independent bright and weak peaks retain their own binding constraints" begin
+    mktempdir() do dir
+        x = 0:5
+        # Each two-pixel block measures (c₁ + c₂/2, c₂). With observations
+        # (0, b) its constrained solution is exactly (0, 4b/5).
+        forward = Matrix{Float64}(I, 36, 8)
+        forward[1, 2] = forward[3, 4] = 0.5
+        factors = svd(forward)
+        frk = [0. 1. 1. 0. 0. 0.; 0. 0. 0. 1. 0. 0.;
+               0. 0. 0. 0. 1. 0.; 0. 0. 0. 0. 0. 1.]
+        basis = joinpath(dir, "independent-peaks.h5")
+        data = BASISData{Float64}(; x, k=collect(1.:4.), l=[0, 2], frk,
+            factors.U, factors.S, factors.V, make_images=false)
+        @test PBASEX.PBASEXTypes.save_basis_data(data, basis, nothing)
+        for bright in (1000., 1e6, 1e8)
+            pixels = zeros(36)
+            pixels[[2, 4, 7]] .= (bright, 1., 1.)
+            image = unfold_quadrant(reshape(pixels, 6, 6); quadrant_count=1)
+            fit = pbasex(image; basis, make_images=false, nonnegative=:spectrum)
+            @test fit.IE[5] == 0
+            @test isnan(fit.betas[5, 1])
+            @test fit.coefficients[3:4, 1] ≈ [0., 0.8] atol=1e-10
+        end
+    end
+end
+
 @testset "Active constraints give the full optimum or trigger a full solve" begin
     module_api = PBASEX.SpectrumConstraints
     # Binding the first row also violates the initially feasible second row.
@@ -151,4 +177,16 @@ end
     plan = module_api.spectrum_constraint([1.], reshape([1.], 1, 1), [1. 1.], [1.], 0.;
                                          use_active_set=true)
     @test module_api.nonnegative_coefficients([-1.], [-1., -1.], plan) ≈ [0.] atol=1e-8
+
+    # With almost parallel normals, a slightly weaker second inequality can
+    # have a positive barrier multiplier despite being inactive at the optimum.
+    for angle in (0., 1e-7, 1e-4)
+        normals = [1. 0.; cos(angle) sin(angle)]
+        projection = module_api.projection_solver(normals)
+        binding = trues(2)  # a later projection may release an earlier binding row
+        correction = module_api.solve_projection!(projection.solver, projection.constraint_rows,
+                                                  [-1., -1. + 1e-8]; binding)
+        @test projection.factor.Q * correction ≈ [1., 0.] atol=1e-10
+        @test binding == [true, false]
+    end
 end
