@@ -231,9 +231,26 @@ the [checkpoint schema and memory controls](counting-errors.md#shot-resolved-unc
 | `memory_budget_bytes` | Overrides the automatic budget, which is two-thirds of the memory reported available by Julia after input setup. The budget guides estimated batch buffer and cache allocations. Use a lower budget for concurrent runs or an externally imposed limit. Explicit Boolean choices take precedence. |
 | `keep_replicates`, `replicate_sink` | By default the return value holds summaries. Set `keep_replicates=true` to retain draws, or pass a function `(window_index, draws) -> ...` to consume them window by window. |
 
-In automatic mode a single window batch streams the basis and checkpoint.
+In automatic mode a single window batch of the default linear fit streams
+the basis and checkpoint.
 For multiple batches, the planner considers resident U first and can still
 reuse shot work with chunked U when the full matrix exceeds the budget.
+
+Both constrained modes enable shot projection. Before building the sparse
+shot histogram, projection holds two integer indices and one `Float64`
+weight per accepted event in memory. On a 64-bit system, 100 million
+accepted events require at least 2.4 GB for these three arrays alone.
+Allow additional memory for the sparse histogram, projected shots and fit
+workspace. Smaller `event_chunk` values reduce the size of each read.
+The event arrays still span the full acquisition even with
+`resident_u=false`, `reuse_shot_work=false` or a small `memory_budget_bytes`.
+
+Check window bounds before a long constrained run. The current
+implementation checks them after the pooled fit and all bootstrap refits.
+Each window must satisfy $E_\min \le E_a < E_b \le E_\max$ on the basis
+grid. For basis radius $x_j$ in histogram bins and checkpoint resolution
+$d$ in bins per detector pixel, the shot energy coordinate is
+$E_j=\texttt{alpha}\,(x_j/d)^2$.
 
 The return value records `shots` (number of acquired shots), `geometry`,
 `legendre_orders`, `bootstrap_replicates`, `block_length`, `confidence`
@@ -318,9 +335,9 @@ This fits the pooled shots and each bootstrap draw using the
 Each solve adds violated radius–angle constraints as needed and checks the
 solution on the entire grid. When the active-set solve needs a fallback,
 the bootstrap uses the estimated constraint multipliers to refine the
-binding equalities and checks them at each sample. If the fitted yield
-is zero throughout a window, its integrated yield is zero and its betas
-are undefined. Energy windows, betas, angular distributions,
+binding equalities and checks them at each sample. A window with exactly
+zero returned yield has undefined betas. A small positive numerical
+remainder can bypass that check. Energy windows, betas, angular distributions,
 and their intervals come from those same refits. Output angles in
 `angles` can lie between grid points used by `constraint_angles`, where
 positivity is not enforced.
@@ -353,6 +370,18 @@ Read `linear.windows` and `spectrum.windows` with the same fields. The
 fit in this example uses the default `constraint_angles=0:5:180` grid.
 
 ### Interpret constrained intervals near zero yield
+
+For a window with integrated Legendre moments $A_0$ and $A_\ell$,
+$\beta_\ell=A_\ell/A_0$ is undefined at zero yield. The bootstrap counts a
+draw as valid whenever its fitted $A_0$ is strictly positive, including
+a positive remainder from floating-point arithmetic. In a cubic B-spline
+density fit, two identical shots with two electrons each gave a fitted
+yield of $1.51\times10^{-20}$ electrons in the 16–25 px² window. All four
+draws gave $\beta_2=1604.6$ and the percentile interval collapsed to
+$[1604.6,1604.6]$. With only orders 0 and 2, nonnegative density at 0°
+and 90° requires $-1\le\beta_2\le2$ at positive yield. The repeated
+value reflects the identical shots. Treat beta and its interval as
+undefined when the fitted yield is numerically unresolved.
 
 The percentile interval measures sampling variation of the constrained
 fit. A strictly positive lower yield endpoint can occur in a window

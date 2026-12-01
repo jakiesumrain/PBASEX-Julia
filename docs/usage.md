@@ -193,9 +193,17 @@ consistent with the central-slice convention.
 The returned spectrum, betas, projection and slice all come from the
 refitted coefficients. The solver checks feasibility on the sampled grid
 and checks the constraints that determine the optimum in their local
-density units. A binding isotropic constraint gives zero spectrum and
-undefined beta. A zero at a single polar angle can still have positive
-angle-integrated yield.
+density units. When the solver identifies a zero isotropic yield, it
+returns zero spectrum and `NaN` for beta. A zero at a single polar angle
+can still have positive angle-integrated yield.
+
+If several constraints together force the yield to zero, the solver can
+leave a tiny positive remainder. Dividing an angular moment by that
+remainder can produce a finite, physically meaningless beta. Interpret
+beta only where the isotropic yield is resolved. A weak but resolved peak
+can still have a meaningful beta with a large uncertainty.
+[Example with identical shots](shot-uncertainties.md#interpret-constrained-intervals-near-zero-yield)
+
 Roundoff can leave a small negative residual at a binding constraint.
 Values between constrained radii or angles, including Cartesian
 slice pixels between polar grid points, can still be negative. Use a finer
