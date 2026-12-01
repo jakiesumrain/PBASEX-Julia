@@ -2,6 +2,7 @@ module SpectrumConstraints
 
 import Clarabel
 using LinearAlgebra: ColumnNorm, I, Symmetric, cholesky!, dot, issuccess, mul!, norm, nullspace, qr
+using LinearAlgebra: RowMaximum, UpperTriangular
 using SparseArrays: sparse, spdiagm
 
 function coefficient_adjustment_map(S, V, singular_filter, regularization)
@@ -71,15 +72,80 @@ function polish_projection(normals, baseline, dual, tolerance; binding=nothing)
     return nothing
 end
 
-function solve_projection!(solver, normals, baseline; binding=nothing, tolerance=1e-10)
+# The barrier solution predicts the binding planes. Solve their equalities
+# directly in the whitened objective, where stationarity is d = A'λ.
+# Pivoted QR selects independent normals even at coincident angles or radii.
+function refine_projection_face(normals, baseline, dual, tolerance, row_errors, binding; gram=nothing)
+    slack = baseline + normals * (normals' * dual)
+    active = dual .> max.(slack, 0)
+    weights = max.(zero(eltype(dual)), dual)
+    weights[.!active] .= 0
+    absolute_normals = abs.(normals)
+    for _ in 1:(2length(baseline) + 1)
+        any(active) || (active[argmin(baseline)] = true)
+        rows = findall(active)
+        if isnothing(gram)
+            factor = qr(transpose(normals[rows, :]), ColumnNorm())
+            R = factor.R
+            cutoff = max(size(R)...) * eps(eltype(R)) * abs(R[1,1])
+            rank = count(i -> abs(R[i,i]) > cutoff, 1:min(size(R)...))
+        else
+            # The bootstrap already has this Gram matrix. Verify the
+            # resulting correction against the original normals below.
+            factor = cholesky!(Symmetric(gram[rows, rows]), RowMaximum(); check=false)
+            R = factor.U
+            rank = factor.rank
+        end
+        iszero(rank) && return nothing
+        rows = rows[factor.p]
+        independent = view(rows, 1:rank)
+        dependent = view(rows, rank+1:length(rows))
+        triangular = UpperTriangular(view(R, 1:rank, 1:rank))
+        # Coincident planes can share a positive multiplier. Preserve the
+        # barrier solver's distribution along these redundant directions.
+        coordinates = triangular' \ (-baseline[independent])
+        multipliers = triangular \ (coordinates - view(R, 1:rank, rank+1:length(rows)) * weights[dependent])
+        all(isfinite, multipliers) || return nothing
+        if any(<(0), multipliers)
+            # Move until the first multiplier reaches zero, then release
+            # that plane. Removing all negative targets at once can cycle.
+            current = weights[independent]
+            step, drop = findmin([t < 0 ? w / (w-t) : Inf for (w,t) in zip(current,multipliers)])
+            weights[independent] .= max.(0, current .+ step .* (multipliers .- current))
+            active[independent[drop]] = false
+            weights[independent[drop]] = 0
+            continue
+        end
+        weights[independent] .= multipliers
+        correction = normals' * weights
+        slack = baseline + normals * correction
+        limit = row_errors .+ tolerance .* abs.(baseline) .+
+                32eps(eltype(normals)) .* (absolute_normals * abs.(correction))
+        all(abs.(slack[rows]) .<= limit[rows]) || return nothing
+        violated = slack .< .-limit
+        if !any(violated)
+            if !isnothing(binding)
+                fill!(binding, false)
+                binding[rows] .= weights[rows] .> 0
+            end
+            return correction
+        end
+        active[argmin(ifelse.(violated, slack, Inf))] = true
+    end
+    return nothing
+end
+
+function solve_projection!(solver, normals, baseline; binding=nothing, tolerance=1e-10,
+                           row_errors=nothing)
     Clarabel.update_b!(solver, baseline)
     solution = Clarabel.solve!(solver)
-    # The density caller verifies the reconstructed primal solution on its
-    # entire angular grid and only needs a dual refinement for reduced accuracy.
-    isnothing(binding) && solution.status == Clarabel.SOLVED && return solution.x
     solution.status in (Clarabel.SOLVED, Clarabel.ALMOST_SOLVED) ||
         error("Nonnegative fit did not converge ($(solution.status))")
-    polished = polish_projection(normals, baseline, solution.z, tolerance; binding)
+    polished = isnothing(row_errors) ? nothing :
+        refine_projection_face(normals, baseline, solution.z, tolerance, row_errors, binding)
+    if isnothing(polished)
+        polished = polish_projection(normals, baseline, solution.z, tolerance; binding)
+    end
     if isnothing(polished)
         # Nearly parallel inequalities can exchange dual weight very slowly.
         # Start at the tightest violated plane and solve the binding equations

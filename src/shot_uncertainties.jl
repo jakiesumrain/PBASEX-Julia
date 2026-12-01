@@ -365,17 +365,19 @@ function constrained_shot_profiles(fit, projected, draws, runs, block, replicate
     samples = isnothing(draws) ?
         resample_totals(coordinate_totals, runs, block, replicates, seed) : coordinate_totals * draws
     profiles = Matrix{Float64}(undef, length(energy) * length(orders), replicates + 1)
+    zero_isotropic = isnothing(grid) ? nothing : falses(length(energy))
     for draw in 0:replicates
         coordinates = iszero(draw) ? pooled : view(samples, :, draw)
         coefficients = V * (h .* coordinates)
         profile = reshape(view(profiles, :, draw + 1), length(energy), length(orders))
         spectrum = view(profile, :, 1)
         if !isnothing(grid)
-            coefficients = nonnegative_density_coefficients(coefficients, grid, constraint)
+            coefficients = nonnegative_density_coefficients(coefficients, grid, constraint; zero_isotropic)
             mul!(profile, fit.frk', reshape(coefficients, nk, :))
             profile .*= fit.energy_jacobian
             # The solver checked the isotropic term before the energy conversion.
             spectrum .= max.(0.0, spectrum)
+            spectrum[zero_isotropic] .= 0.0
         else
             mul!(profile, radial', reshape(coefficients, nk, :))
             if requires_spectrum_constraint(spectrum)

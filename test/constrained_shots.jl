@@ -47,6 +47,65 @@ end
     end
 end
 
+function write_test_shots(checkpoint, images, ids)
+    side = size(first(images), 1)
+    shot_ids, xs, ys = Int[], Float64[], Float64[]
+    for (shot, image) in zip(ids, images), pixel in CartesianIndices(image)
+        for _ in 1:Int(image[pixel])
+            push!(shot_ids, shot)
+            push!(xs, pixel[2] - 0.5)
+            push!(ys, pixel[1] - 0.5)
+        end
+    end
+    h5open(checkpoint, "w") do file
+        attributes(file)["schema_version"] = 1
+        create_group(file, "shots")["id"] = collect(ids)
+        events = create_group(file, "events")
+        events["shot_id"], events["x_corrected"], events["y_corrected"] = shot_ids, xs, ys
+        geometry = create_group(file, "geometry")
+        geometry["x_edges"] = geometry["y_edges"] = collect(0.:side)
+        metadata = attributes(geometry)
+        metadata["resolution_factor"] = 1.0
+        metadata["center_xy"] = [side/2, side/2]
+        metadata["x_direction"] = "right"
+        metadata["y_direction"] = "down"
+        metadata["coordinate_units"] = "detector_pixel"
+    end
+end
+
+@testset "Empty weak window in a pooled density fit and identical shots" begin
+    mktempdir() do dir
+        # Independent detector blocks (a + b/2, b) observe (0, B).
+        # Their exact constrained fits are (0, 4B/5). The weak block
+        # has B=1 per shot and a=0 at both ends of the energy window.
+        forward = Matrix{Float64}(I, 49, 8)
+        forward[1, 2] = forward[3, 4] = 0.5
+        factors = svd(forward)
+        frk = [0. 1. 1. 0. 0. 0. 0.; 0. 0. 0. 1. 0. 0. 0.;
+               0. 0. 0. 0. 1. 1. 0.; 0. 0. 0. 0. 0. 0. 1.]
+        basis = joinpath(dir, "blocks.h5")
+        data = BASISData{Float64}(; x=0:6, k=collect(1.:4.), l=[0,2], frk,
+                                  factors.U, factors.S, factors.V, make_images=false)
+        @test PBASEX.PBASEXTypes.save_basis_data(data, basis, nothing)
+        pixels = zeros(7,7)
+        pixels[2,1], pixels[4,1] = 10_000, 1
+        image = unfold_quadrant(pixels; quadrant_count=1)
+        checkpoint = joinpath(dir, "shots.h5")
+        write_test_shots(checkpoint, (image,image), 1:2)
+        for mode in (:spectrum, :density)
+            fit = pbasex(2image; basis, nonnegative=mode, make_images=false)
+            @test fit.IE[5:6] == [0.,0.]
+            @test all(isnan, fit.betas[5:6, 1])
+            @test fit.IE[7] ≈ 4.8 atol=1e-10
+            w = only(pbasex_shots(checkpoint; basis, nonnegative=mode, windows=[(16.,25.)],
+                                  replicates=16, rng=Xoshiro(19), keep_replicates=true).windows)
+            @test w.yield == 0 && w.yield_ci == (0.,0.)
+            @test all(iszero, w.replicates.yield)
+            @test all(isnan, w.betas) && all(isnan, w.replicates.betas)
+        end
+    end
+end
+
 @testset "Constrained shot bootstrap matches pooled and per-draw refits" begin
     mktempdir() do directory
         checkpoint = joinpath(directory, "shots.h5")
@@ -57,29 +116,7 @@ end
             images[i][3, [2, 4]] .= i + 1
             images[i][3, [1, 5]] .= i
         end
-        ids = 21:25
-        shot_ids, xs, ys = Int[], Float64[], Float64[]
-        for (shot, image) in zip(ids, images), pixel in CartesianIndices(image)
-            for _ in 1:Int(image[pixel])
-                push!(shot_ids, shot)
-                push!(xs, pixel[2] - 0.5)
-                push!(ys, pixel[1] - 0.5)
-            end
-        end
-        h5open(checkpoint, "w") do file
-            attributes(file)["schema_version"] = 1
-            create_group(file, "shots")["id"] = collect(ids)
-            events = create_group(file, "events")
-            events["shot_id"], events["x_corrected"], events["y_corrected"] = shot_ids, xs, ys
-            geometry = create_group(file, "geometry")
-            geometry["x_edges"] = geometry["y_edges"] = collect(0.:5.)
-            metadata = attributes(geometry)
-            metadata["resolution_factor"] = 1.0
-            metadata["center_xy"] = [2.5, 2.5]
-            metadata["x_direction"] = "right"
-            metadata["y_direction"] = "down"
-            metadata["coordinate_units"] = "detector_pixel"
-        end
+        write_test_shots(checkpoint, images, 21:25)
         windows = [(0., 4.), (3.5, 4.), (0., 4.)]
         window_weights = ([0.5, 2., 1.5], [0., 1/24, 11/24], [0.5, 2., 1.5])
         angles = [0., 60., 90., 180.]

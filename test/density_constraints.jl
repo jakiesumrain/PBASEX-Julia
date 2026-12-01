@@ -27,6 +27,14 @@ using QuadGK: quadgk
             @test minimum(density.inverted_image) >= -1e-9
             @test density.reconstructed_image ≈ unfold(reshape(U * expected, rows, 2))
 
+            # With only one radial shell, the cone apex has zero yield.
+            # At this input the two independent angular constraints force
+            # both coefficients to vanish, even with a nonzero input moment.
+            empty_shell = unfold(reshape(U * [-4., 1.], rows, 2))
+            empty_fit = pbasex(empty_shell; basis, geometry, nonnegative=:density, make_images=false)
+            @test iszero(empty_fit.IE[2])
+            @test isnan(empty_fit.betas[2,1])
+
             # The custom grid controls which directions enter the optimization.
             axial_only = pbasex(image; basis, geometry, make_images=false, nonnegative=:density,
                                 constraint_angles=[0.])
@@ -43,7 +51,7 @@ using QuadGK: quadgk
     end
 end
 
-@testset "Noiseless isotropic Gaussian density in both output precisions" begin
+@testset "Noiseless isotropic Gaussian density" begin
     mktempdir() do dir
         x, center, width = 0:19, 2., 0.6
         orders = [0, 2, 4]
@@ -61,19 +69,15 @@ end
         folded = [projected_shell(i,j) for i in x, j in x]
         image = unfold_quadrant(folded; quadrant_count=1)
         expected_spectrum = (x ./ 2) .* 1000 .* exp.(-0.5 .* ((x .- center) ./ width).^2)
-        for T in (Float32, Float64)
-            fit = pbasex(T.(image); basis, reg=0, make_images=false, nonnegative=:density)
-            @test fit isa PBASEXResult{T}
-            # The pseudoinverse retains fewer singular modes in Float32.
-            # Check the observed projection, spectrum and anisotropy at the peak.
-            @test b.U * (b.S .* (b.V' * vec(fit.coefficients))) ≈ vec(folded) rtol=1e-6
-            @test fit.IE ≈ expected_spectrum rtol=2e-4
-            @test maximum(abs, fit.betas[3, :]) < 1e-4
-            grid = PBASEX.DensityConstraints.density_grid(T.(b.frk), x, orders, 0:5:180)
-            values = PBASEX.DensityConstraints.sampled_density(vec(fit.coefficients), grid)
-            @test minimum(values) >= -1000eps(T)
-            @test minimum(fit.IE) >= 0
-        end
+        @test_throws ArgumentError pbasex(Float32.(image); basis, nonnegative=:density)
+        fit = pbasex(image; basis, reg=0, make_images=false, nonnegative=:density)
+        @test b.U * (b.S .* (b.V' * vec(fit.coefficients))) ≈ vec(folded) rtol=1e-8
+        @test fit.IE ≈ expected_spectrum rtol=1e-8
+        @test maximum(abs, fit.betas[3, :]) < 1e-8
+        grid = PBASEX.DensityConstraints.density_grid(b.frk, x, orders, 0:5:180)
+        values = PBASEX.DensityConstraints.sampled_density(vec(fit.coefficients), grid)
+        @test minimum(values) >= -1000eps(Float64)
+        @test minimum(fit.IE) >= 0
     end
 end
 

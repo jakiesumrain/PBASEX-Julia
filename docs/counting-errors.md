@@ -30,6 +30,7 @@ For a calibration in eV, supply that calibration and specify all limits in eV.
 ```julia
 using PBASEX
 
+counts = Float64.(raw_histogram)
 settings = (; basis=basis_path, geometry=:half_plane, center=(column, row),
               alpha=1.0, make_images=false)
 ```
@@ -109,8 +110,8 @@ in one call. For the window `(12.5, 15.7)`, the review measured a yield of
 0.010721267916280385 and a batched SE of 0.010721267916280365.
 
 If analyses begin to rely on windows this close to the threshold, use this
-fixture to test a consistent equality rule across batch sizes and in both
-Float32 and Float64. Check that windows clearly above the threshold retain
+fixture to test a consistent equality rule across batch sizes in Float64.
+Check that windows clearly above the threshold retain
 their finite beta errors.
 
 ### Yield-preserving spectrum and betas on a uniform energy grid
@@ -207,8 +208,8 @@ so the intervals do not give simultaneous coverage for the whole curve.
 ### Count statistics
 
 This entry point assumes independent Poisson counts in the supplied pixels,
-a fixed center, and fixed analysis settings. An integer histogram or its
-integer-valued floating-point representation is suitable. Pixel permutations
+a fixed center, and fixed analysis settings. Supply a `Float64` histogram
+of finite, nonnegative whole-number counts. Pixel permutations
 such as a 90° rotation preserve the model. Interpolated or tapered images,
 background-subtracted data, and fixed-total acquisition require the
 corresponding propagation described below. The returned uncertainties

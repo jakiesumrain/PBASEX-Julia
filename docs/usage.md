@@ -1,10 +1,12 @@
 # Run an inversion
 
 Start Julia with `julia --project=. --threads=auto` from the repository root.
-Use a `Float64` or `Float32` matrix of finite intensities whose rows and
+Use a `Float64` matrix of finite intensities whose rows and
 columns follow the detector image. One `pbasex` call processes one image.
 The default quadrant geometry requires a square image. Half-plane
-geometry also accepts rectangular images.
+geometry also accepts rectangular images. Convert other image types explicitly
+with `Float64.(image)`. For `pbasex_counts`, each pixel must also contain
+a finite, nonnegative whole number of detected electrons.
 
 ```julia
 using PBASEX, DelimitedFiles
@@ -189,8 +191,11 @@ polar angle is undefined and the fit constrains only the isotropic term,
 consistent with the central-slice convention.
 
 The returned spectrum, betas, projection and slice all come from the
-refitted coefficients. The feasibility check uses the radial and angular
-terms at each sample and the precision of the returned coefficients.
+refitted coefficients. The solver checks feasibility on the sampled grid
+and checks the constraints that determine the optimum in their local
+density units. A binding isotropic constraint gives zero spectrum and
+undefined beta. A zero at a single polar angle can still have positive
+angle-integrated yield.
 Roundoff can leave a small negative residual at a binding constraint.
 Values between constrained radii or angles, including Cartesian
 slice pixels between polar grid points, can still be negative. Use a finer

@@ -1428,6 +1428,13 @@ against a source value of 0.040.
 
 #### Weak-line interval coverage
 
+An analytic control separates solver error from counting statistics. Two
+identical shots have an exactly empty window at 16–25 px² beside a bright
+detector component. The density fit of the pooled image and all 16 whole-shot
+refits give zero window yield and undefined $\beta_2$. Identical shots make
+the bootstrap interval collapse to a point, so its location checks the fit.
+The finite-count experiment below measures coverage on independent acquisitions.
+
 To measure coverage over repeated acquisitions, we used a compact source
 with a bright doublet, an outer peak, and an optional weak line above the
 doublet. The quadrant basis used 56 radial samples and 56 Gaussian centers

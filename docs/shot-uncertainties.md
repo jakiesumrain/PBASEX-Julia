@@ -189,10 +189,8 @@ end
 ```
 
 With matching settings and positive fitted yield, the central values agree
-to numerical precision. For a numerical comparison, supply integer counts
-or a `Float64` histogram. The shot fit uses double precision. A `Float32`
-histogram uses single precision in `pbasex_counts`, including its
-precision-dependent singular-value cutoff at `reg=0`.
+to numerical precision. Both fits use double precision. For a histogram
+stored as integers, pass `Float64.(counts)` to `pbasex_counts`.
 Each estimator supplies its own standard errors.
 The shot estimator also supplies bootstrap intervals and diagnostics.
 
@@ -318,10 +316,11 @@ analysis = pbasex_shots(checkpoint_path; basis=basis_path,
 This fits the pooled shots and each bootstrap draw using the
 [sampled density constraint](usage.md#fit-a-nonnegative-density-on-a-polar-grid).
 Each solve adds violated radius–angle constraints as needed and checks the
-solution on the entire grid. When the active-set solve cannot certify a
-candidate, the bootstrap tries a dense Cholesky factorization. It checks
-feasibility and the optimality gap before accepting that result and uses
-the general quadratic solver as a fallback. Energy windows, betas, angular distributions,
+solution on the entire grid. When the active-set solve needs a fallback,
+the bootstrap uses the estimated constraint multipliers to refine the
+binding equalities and checks them at each sample. If the fitted yield
+is zero throughout a window, its integrated yield is zero and its betas
+are undefined. Energy windows, betas, angular distributions,
 and their intervals come from those same refits. Output angles in
 `angles` can lie between grid points used by `constraint_angles`, where
 positivity is not enforced.

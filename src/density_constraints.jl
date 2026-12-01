@@ -1,9 +1,9 @@
 module DensityConstraints
 
-using LinearAlgebra: Symmetric, cholesky!, dot, issuccess, norm
+using LinearAlgebra: ColumnNorm, Symmetric, cholesky!, dot, issuccess, norm, qr
 
 using ..MathUtils: leg
-using ..SpectrumConstraints: coefficient_adjustment_map, active_set_adjustment,
+using ..SpectrumConstraints: coefficient_adjustment_map, active_set_adjustment, refine_projection_face,
                              projection_solver, solve_projection!
 
 function density_constraint_angles(nonnegative, angles)
@@ -25,8 +25,12 @@ function density_grid(radial_basis, radii, orders, angles)
     grid = all(iseven, orders) ? unique(min.(angles, 180 .- angles)) : angles
     T = eltype(radial_basis)
     angular = hcat(T.(iszero.(orders)), [leg(order, T(cosd(a))) for order in orders, a in grid])
+    # Equal radial columns have the same Legendre coefficients at their samples.
+    radial_columns = eachcol(radial_basis)
+    representatives = Dict{eltype(radial_columns),Int}()
+    radial_indices = [get!(representatives, column, i) for (i, column) in enumerate(radial_columns)]
     return (; radial_basis, angular, abs_radial=abs.(radial_basis), abs_angular=abs.(angular),
-            origin=findfirst(iszero, radii))
+            origin=findfirst(iszero, radii), radial_indices)
 end
 
 function sampled_density(coefficients, grid; absolute_terms=false)
@@ -72,7 +76,8 @@ function positive_step(values, direction, fraction)
     return step
 end
 
-function dense_projection_adjustment(baseline, normals, gram; tolerance=1e-10)
+function dense_projection_adjustment(baseline, normals, gram; tolerance=1e-10, binding=nothing,
+                                     row_errors=zeros(eltype(baseline), length(baseline)))
     # In the dual, minimize (λ' * gram * λ)/2 + baseline' * λ for λ ≥ 0.
     # The primal correction is normals' * λ. A predictor–corrector step
     # only needs one positive-definite dense factorization per iteration.
@@ -87,7 +92,7 @@ function dense_projection_adjustment(baseline, normals, gram; tolerance=1e-10)
             actual_slack = baseline + normals * correction
             if minimum(actual_slack) >= -tolerance &&
                dot(multipliers, abs.(actual_slack)) <= tolerance * (1 + sum(abs2, correction))
-                return correction
+                return refine_projection_face(normals, baseline, multipliers, tolerance, row_errors, binding; gram)
             end
         end
 
@@ -120,7 +125,7 @@ function dense_projection_adjustment(baseline, normals, gram; tolerance=1e-10)
     return nothing
 end
 
-function selected_density_adjustment(plan, grid, points, baseline; tolerance=1e-10)
+function selected_density_adjustment(plan, grid, points, baseline, physical_roundoff; tolerance=1e-10)
     normals = selected_density_normals(plan, grid, points)
     row_norms = norm.(eachrow(normals))
     all(>(0), row_norms) || error("No coefficient direction for a violated density constraint")
@@ -128,22 +133,49 @@ function selected_density_adjustment(plan, grid, points, baseline; tolerance=1e-
     limits = baseline[points] ./ row_norms
     scale = -minimum(limits)
     limits ./= scale
+    row_errors = physical_roundoff[points] ./ row_norms ./ scale
     gram = normals * normals'
-    adjustment = active_set_adjustment(limits, normals, gram; tolerance)
+    binding = falses(length(points))
+    adjustment = active_set_adjustment(limits, normals, gram; tolerance, binding)
     if isnothing(adjustment) && plan.dense_solver
-        adjustment = dense_projection_adjustment(limits, normals, gram; tolerance)
+        adjustment = dense_projection_adjustment(limits, normals, gram; tolerance, binding, row_errors)
     end
     if isnothing(adjustment)
         (; solver, factor, dimensions, constraint_rows) = projection_solver(normals; tolerance)
-        reduced = solve_projection!(solver, constraint_rows, limits; tolerance)
+        reduced = solve_projection!(solver, constraint_rows, limits; tolerance, binding, row_errors)
         coordinates = zeros(eltype(normals), size(normals, 2))
         coordinates[1:dimensions] .= reduced
         adjustment = factor.Q * coordinates
     end
-    return adjustment .* scale
+    return adjustment .* scale, points[binding]
 end
 
-function nonnegative_density_coefficients(coefficients, grid, plan)
+function mark_zero_isotropic!(mask, binding, grid, values, tolerance)
+    angular_faces = Dict{Int,Vector{Int}}()
+    for point in binding
+        radius, angle = Tuple(point)
+        abs(values[radius,1]) <= tolerance[radius,1] || continue
+        index = grid.radial_indices[radius]
+        if angle == 1 || radius == grid.origin
+            mask[index] = true
+        elseif !mask[index]
+            push!(get!(Vector{Int}, angular_faces, index), angle)
+        end
+    end
+    # A single angular node can vanish in a shell with positive yield.
+    # Mark the yield as zero only if the active equalities imply its zero.
+    isotropic = view(grid.angular, :, 1)
+    for (index, angles) in angular_faces
+        mask[index] && continue
+        directions = grid.angular[:, angles]
+        weights = qr(directions, ColumnNorm()) \ isotropic
+        mask[index] = norm(directions * weights - isotropic, Inf) <= 32eps(eltype(values))
+    end
+    mask .= mask[grid.radial_indices]
+end
+
+function nonnegative_density_coefficients(coefficients, grid, plan; zero_isotropic=nothing)
+    isnothing(zero_isotropic) || fill!(zero_isotropic, false)
     baseline = sampled_density(coefficients, grid)
     all(isfinite, baseline) || throw(ArgumentError("Density constraints require a finite unconstrained fit"))
     minimum(baseline) >= 0 && return coefficients
@@ -154,21 +186,23 @@ function nonnegative_density_coefficients(coefficients, grid, plan)
     # starting scale when a sizable correction takes a row down to zero.
     baseline_terms = sampled_density(abs.(coefficients), grid; absolute_terms=true)
     tolerance = 32eps(T) .* baseline_terms
-    # Evaluate the QP right-hand side at the precision of its normals. This
-    # keeps nearly coincident angular equalities consistent for Float32 images.
-    W = eltype(plan.coefficient_map)
     values = baseline
-    if W !== T
-        baseline = sampled_density(W.(coefficients), grid)
-    end
     points = CartesianIndex{2}[]
+    binding = CartesianIndex{2}[]
     candidate = coefficients
     enforced = falses(size(baseline))
     solver_tolerance = 1e-10
+    refinements = 0
+    local adjustment
     while true
         excess = values .+ tolerance
         worst = argmin(excess)
-        excess[worst] >= 0 && return candidate
+        if excess[worst] >= 0 && all(p -> abs(values[p]) <= tolerance[p], binding)
+            if !isnothing(zero_isotropic)
+                mark_zero_isotropic!(zero_isotropic, binding, grid, values, tolerance)
+            end
+            return candidate
+        end
         previous_count = length(points)
         # Add the most negative unchecked angle at each radius. A feasible
         # minimizer of this subset also minimizes the full constrained fit.
@@ -181,16 +215,28 @@ function nonnegative_density_coefficients(coefficients, grid, plan)
                 enforced[point] = true
             end
         end
-        if length(points) == previous_count
-            # A solver residual can pass in normalized coordinates but fail
-            # at a weak physical sample. Refit the same objective more accurately.
-            if solver_tolerance <= 1e-13
-                error("Density refit failed at grid index $worst: value $(values[worst]), tolerance $(tolerance[worst])")
-            end
-            solver_tolerance = 1e-13
+        if length(points) == previous_count && solver_tolerance <= 1e-13
+            # Mapping the correction back through the singular vectors can
+            # lose digits at a weak sample. Refine the certified face using
+            # the residual evaluated from the actual output coefficients.
+            refinements += 1
+            refinements <= 4 || error("Density refit failed to resolve the physical boundary at $worst")
+            face = union(binding, findall(values .< .-tolerance))
+            normals = selected_density_normals(plan, grid, face)
+            lengths = norm.(eachrow(normals))
+            step = qr(normals ./ lengths, ColumnNorm()) \ (-values[face] ./ lengths)
+            # In these coordinates the objective increase is proportional to
+            # the squared adjustment norm. Limit refinement to roundoff repair.
+            norm(step) <= sqrt(eps(T)) * norm(adjustment) ||
+                error("Density boundary refinement would change the fitted objective at $worst")
+            candidate = candidate + plan.coefficient_map * step
+        else
+            length(points) == previous_count && (solver_tolerance = 1e-13)
+            adjustment, binding = selected_density_adjustment(plan, grid, points, baseline, tolerance;
+                                                               tolerance=solver_tolerance)
+            candidate = coefficients + plan.coefficient_map * adjustment
+            refinements = 0
         end
-        adjustment = selected_density_adjustment(plan, grid, points, baseline; tolerance=solver_tolerance)
-        candidate = T.(coefficients + plan.coefficient_map * adjustment)
         values = sampled_density(candidate, grid)
         all(isfinite, values) || error("Density refit returned nonfinite sampled values")
         candidate_terms = sampled_density(abs.(candidate), grid; absolute_terms=true)

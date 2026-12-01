@@ -31,7 +31,7 @@ build a compact radial basis. The default is Gaussian. Pass
 `make_images=false` to calculate only spectra, anisotropies, and coefficients.
 
 # Arguments
-- `image` holds measured detector intensities.
+- `image` holds measured detector intensities in an `AbstractMatrix{Float64}`.
 - `basis` is the path of the HDF5 basis file.
 - `geometry` selects quadrant or half-plane fitting and must match the basis file.
 - `center=(column, row)` and `quadrant_filter` select the detector pixels.
@@ -45,12 +45,12 @@ build a compact radial basis. The default is Gaussian. Pass
 A `PBASEXResult` with the fitted spectrum, anisotropies and their Legendre
 orders, coefficients, and optional reconstructed images.
 """
-function pbasex(image::AbstractMatrix{T};
+function pbasex(image::AbstractMatrix{Float64};
                 basis::AbstractString,
                 geometry=:quadrant,
                 nonnegative=:none,
                 constraint_angles=nothing,
-                options...) where {T<:AbstractFloat}
+                options...)
     density_angles = density_constraint_angles(nonnegative, constraint_angles)
     return fit_projection(image, basis, geometry, options, nothing; nonnegative, density_angles)
 end
@@ -61,7 +61,7 @@ end
 Fit raw detector counts and propagate independent Poisson counting noise.
 
 # Arguments
-- `image` is a nonnegative, integer-valued detector histogram.
+- `image` is an `AbstractMatrix{Float64}` of finite, nonnegative, whole-number counts.
 - `center=(column, row)` uses one-based bins on the original histogram.
   The default uses its midpoint (the higher index at an even dimension).
 - `rotation` is in degrees counterclockwise, in multiples of 90. The image
@@ -93,7 +93,7 @@ When angles are requested, each window also has `angular.angles`,
 per steradian and their pointwise standard errors. If requested,
 `angular.normalized` contains the unit-integral `density` and its `se`.
 """
-function pbasex_counts(image::AbstractMatrix{<:Real}; basis::AbstractString,
+function pbasex_counts(image::AbstractMatrix{Float64}; basis::AbstractString,
                        geometry=:quadrant, windows=nothing, peak_windows=nothing,
                        center=nothing, rotation=0, native_errors::Bool=true,
                        angles=nothing, normalize_angular::Bool=false,
@@ -104,18 +104,25 @@ function pbasex_counts(image::AbstractMatrix{<:Real}; basis::AbstractString,
         throw(ArgumentError("Counting errors require finite nonnegative raw integer counts"))
     isnothing(get(options, :weights, nothing)) ||
         throw(ArgumentError("Counting errors require the raw unweighted detector histogram"))
-    counts = eltype(image) <: AbstractFloat ? image : Float64.(image)
     !isnothing(windows) && !isnothing(peak_windows) &&
         throw(ArgumentError("Specify only one of windows and peak_windows"))
     limits = collect(something(windows, peak_windows, ()))
     polar_angles = requested_angles(angles, limits, normalize_angular)
-    rows, cols = size(counts)
+    rows, cols = size(image)
     original_center = something(center, (cols ÷ 2 + 1, rows ÷ 2 + 1))
     turns = rotation_turns(rotation)
-    grid = rotated_grid(size(counts), original_center, turns)
-    oriented_counts = iszero(turns) ? counts : rotl90(counts, turns)
+    grid = rotated_grid(size(image), original_center, turns)
+    oriented_counts = iszero(turns) ? image : rotl90(image, turns)
     return fit_projection(oriented_counts, basis, geometry, (; options..., grid.center), limits;
                           native_errors, polar_angles, normalize_angular)
+end
+
+function pbasex(image::AbstractMatrix; kwargs...)
+    throw(ArgumentError("pbasex requires a Float64 image, received $(eltype(image)). Convert with Float64.(image)."))
+end
+
+function pbasex_counts(image::AbstractMatrix; kwargs...)
+    throw(ArgumentError("pbasex_counts requires a Float64 count image, received $(eltype(image)). Convert with Float64.(image)."))
 end
 
 function fit_projection(image::AbstractMatrix{T}, basis, geometry, options, windows;
@@ -154,12 +161,14 @@ function fit_projection(image::AbstractMatrix{T}, basis, geometry, options, wind
     elseif nonnegative === :density
         grid = density_grid(basis_data.frk, radii_pixels, legendre_orders, density_angles)
         plan = density_adjustment_plan(S, V, singular_value_filter, fit_input.regularization, grid)
-        coefficient_vector = nonnegative_density_coefficients(coefficient_vector, grid, plan)
+        zero_isotropic = falses(length(energy))
+        coefficient_vector = nonnegative_density_coefficients(coefficient_vector, grid, plan; zero_isotropic)
         polar_coefficients = reshape(coefficient_vector, radial_count, angular_count)
         energy_profiles = energy_jacobian .* (basis_data.frk' * polar_coefficients)
         # The density solve has already checked the isotropic term at all
         # radii. Round any negative round-off at the zero boundary.
         energy_spectrum = max.(zero(T), energy_profiles[:, 1])
+        energy_spectrum[zero_isotropic] .= zero(T)
     end
     # Normalize each anisotropic component by the isotropic spectrum.
     anisotropy_parameters = energy_profiles[:, 2:end] ./ energy_spectrum

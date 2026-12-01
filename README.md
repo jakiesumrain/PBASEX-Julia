@@ -38,6 +38,9 @@ result = pbasex(image; basis=basis_path, make_images=false)
 writedlm("energy-spectrum.txt", hcat(result.E, result.IE), '\t')
 ```
 
+`pbasex` and `pbasex_counts` require images with element type `Float64`.
+For an integer count histogram, pass `Float64.(counts)` to `pbasex_counts`.
+
 Pass a basis filename to every inversion. PBASEX creates the file at a new
 path and reuses it on later runs. To change the grid or radial basis,
 choose a new filename. You can also pass the path to a Julia or

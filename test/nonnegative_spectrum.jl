@@ -35,10 +35,7 @@ using LinearAlgebra: I, svd
         @test positive.IE == -regular.IE
         @test positive.coefficients == -regular.coefficients
 
-        single = pbasex(Float32.(image); basis, nonnegative=:spectrum, make_images=false)
-        @test single isa PBASEXResult{Float32}
-        @test single.IE == [0f0, 0f0]
-        @test vec(single.coefficients) ≈ Float32[-1.8, 1.8]
+        @test_throws ArgumentError pbasex(Float32.(image); basis, nonnegative=:spectrum)
 
         singular_basis = write_basis("rank-deficient.h5", [2., 0.])
         singular = pbasex(image; basis=singular_basis, nonnegative=:spectrum, make_images=false)
@@ -76,24 +73,23 @@ end
         @test PBASEX.PBASEXTypes.save_basis_data(data, basis, nothing)
         image(c) = unfold_quadrant(reshape(U*c, 4, 4); quadrant_count=1)
 
-        for T in (Float32, Float64)
-            # Each bin has its own coefficient. The negative value in the
-            # first bin must leave the positive middle bin and its beta intact.
-            weak = T === Float32 ? 1. : 1e-4
-            spectrum = pbasex(T.(image([-1., weak, 1e6, 0., 0.5weak, 0.])); basis,
-                              nonnegative=:spectrum, make_images=false)
-            @test spectrum.IE[2] == 0
-            @test spectrum.IE[3] ≈ weak
-            @test spectrum.betas[3, 1] ≈ 0.5
-            @test spectrum.IE[3] == spectrum.coefficients[2, 1]
+        # Each bin has its own coefficient. The negative value in the first
+        # bin must leave the positive middle bin and its beta intact.
+        weak = 1e-4
+        spectrum = pbasex(image([-1., weak, 1e6, 0., 0.5weak, 0.]); basis,
+                          nonnegative=:spectrum, make_images=false)
+        @test spectrum.IE[2] == 0
+        @test spectrum.IE[3] ≈ weak
+        @test spectrum.betas[3, 1] ≈ 0.5
+        @test spectrum.IE[3] == spectrum.coefficients[2, 1]
 
-            # At 90 degrees the condition is c₀ - c₂/2 ≥ 0. The orthogonal
-            # projection of (1,4) on this boundary is (1.8,3.6).
-            density = pbasex(T.(image([1., 1., 1e6, 4., 0., 0.])); basis, nonnegative=:density)
-            @test density.coefficients[1, :] ≈ T[1.8, 3.6]
-            @test density.betas[2, 1] ≈ T(2)
-            @test minimum(density.inverted_image) >= -8eps(T)
-        end
+        # At 90 degrees the condition is c₀ - c₂/2 ≥ 0.
+        density = pbasex(image([1., weak, 1e6, 4., 0.5weak, 0.]); basis, nonnegative=:density)
+        @test density.coefficients[1, :] ≈ [1.8, 3.6]
+        @test density.betas[2, 1] ≈ 2
+        @test density.IE[3] ≈ weak
+        @test density.betas[3, 1] ≈ 0.5
+        @test minimum(density.inverted_image) >= -8eps(Float64)
     end
 end
 
