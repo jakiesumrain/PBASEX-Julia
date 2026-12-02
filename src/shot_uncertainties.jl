@@ -355,6 +355,22 @@ function shot_detector_responses(U, columns, resident, coordinates)
     return responses
 end
 
+function fit_nonnegative_spectrum!(profile, coefficients, radial, nk, constraint)
+    # Per-shot yields only need the isotropic profile. Bootstrap summaries
+    # also use the anisotropic profiles from the same constrained fit.
+    orders = axes(profile, 2)
+    mul!(profile, radial', view(reshape(coefficients, nk, :), :, orders))
+    spectrum = view(profile, :, 1)
+    if requires_spectrum_constraint(spectrum)
+        reference = copy(spectrum)
+        binding = falses(length(reference))
+        coefficients = nonnegative_coefficients(coefficients, reference, constraint; binding)
+        mul!(profile, radial', view(reshape(coefficients, nk, :), :, orders))
+        clean_spectrum_boundary!(spectrum, reference; binding, roundoff=spectrum_roundoff(constraint, coefficients))
+    end
+    return profile
+end
+
 function constrained_shot_profiles(fit, projected, draws, runs, block, replicates, seed, reg, density_angles)
     (; S, V, nk, radial, energy, h, orders) = fit
     grid = isnothing(density_angles) ? nothing : density_grid(fit.frk, fit.x, orders, density_angles)
@@ -370,23 +386,16 @@ function constrained_shot_profiles(fit, projected, draws, runs, block, replicate
         coordinates = iszero(draw) ? pooled : view(samples, :, draw)
         coefficients = V * (h .* coordinates)
         profile = reshape(view(profiles, :, draw + 1), length(energy), length(orders))
-        spectrum = view(profile, :, 1)
         if !isnothing(grid)
             coefficients = nonnegative_density_coefficients(coefficients, grid, constraint; zero_isotropic)
             mul!(profile, fit.frk', reshape(coefficients, nk, :))
             profile .*= fit.energy_jacobian
             # The solver checked the isotropic term before the energy conversion.
+            spectrum = view(profile, :, 1)
             spectrum .= max.(0.0, spectrum)
             spectrum[zero_isotropic] .= 0.0
         else
-            mul!(profile, radial', reshape(coefficients, nk, :))
-            if requires_spectrum_constraint(spectrum)
-                reference = copy(spectrum)
-                binding = falses(length(reference))
-                coefficients = nonnegative_coefficients(coefficients, reference, constraint; binding)
-                mul!(profile, radial', reshape(coefficients, nk, :))
-                clean_spectrum_boundary!(spectrum, reference; binding, roundoff=spectrum_roundoff(constraint, coefficients))
-            end
+            fit_nonnegative_spectrum!(profile, coefficients, radial, nk, constraint)
         end
     end
     return profiles
@@ -405,22 +414,40 @@ function shot_window_profiles(profiles, energy, windows, order_count)
     return view(components, :, 1), view(components, :, 2:size(components, 2))
 end
 
+function nonnegative_shot_yields!(yields, fit, projected, integrals, reg)
+    (; S, V, nk, radial, h) = fit
+    constraint = spectrum_constraint(S, V, radial, h, reg; use_active_set=true)
+    profile = zeros(size(radial, 2), 1)
+    for shot in axes(projected, 1)
+        coordinates = view(projected, shot, :)
+        coefficients = V * (h .* coordinates)
+        fit_nonnegative_spectrum!(profile, coefficients, radial, nk, constraint)
+        mul!(view(yields, shot, :), integrals', vec(profile))
+    end
+    return yields
+end
+
 """
-    pbasex_shot_yields(checkpoint; basis, windows, options...)
+    pbasex_shot_yields(checkpoint; basis, windows, nonnegative=:none, options...)
 
 Calculate each recorded shot's fitted isotropic yield in the requested energy
 windows. Use the same basis, center, rotation, calibration, and regularization
-as the pooled analysis. Yields are signed contributions from the linear
-inversion. Summing the shot yields gives the fitted pooled yield.
+as the pooled analysis. By default, yields are signed contributions from the
+linear inversion and sum to the fitted pooled yield.
 
 # Arguments
 - `checkpoint` names a schema-1 shot checkpoint and `basis` names its HDF5 basis.
 - `windows` contains `(low, high)` energy intervals in the units defined by
   `alpha`. Use the same units and geometry options as for `pbasex_shots`.
 - `shot_weights` optionally scales shot contributions in acquisition order.
-- `window_batch`, `basis_chunk_bytes`, and `event_chunk` control batch sizes.
+- `nonnegative=:spectrum` fits each shot with a nonnegative native spectrum
+  before integrating the requested windows. The sum of these independent
+  fits can differ from the yield of a constrained fit to the pooled image.
+- `window_batch` batches windows in the linear fit. `basis_chunk_bytes` and
+  `event_chunk` control read sizes.
   `resident_u=true` reads the full U matrix. `project_shots=true` computes and
-  reuses each shot's basis coordinates across batches.
+  reuses each shot's basis coordinates across batches. The constrained mode
+  always projects the shots.
 
 # Returns
 A named tuple with `shot_ids` in acquisition order, `windows` in input order,
@@ -431,7 +458,11 @@ function pbasex_shot_yields(checkpoint; basis, windows, geometry=nothing, center
         rotation=nothing, quarter_turns::Union{Int,Nothing}=nothing, alpha=1.0, reg=0.0,
         quadrant_filter=[1,1,1,1], shot_weights=nothing, window_batch::Int=8,
         basis_chunk_bytes::Int=64*1024^2, event_chunk::Int=65536,
-        resident_u::Bool=false, project_shots::Bool=false)
+        resident_u::Bool=false, project_shots::Bool=false, nonnegative=:none)
+    (nonnegative === :none || nonnegative === :spectrum) ||
+        throw(ArgumentError("pbasex_shot_yields supports nonnegative=:none or :spectrum"))
+    constrained = nonnegative === :spectrum
+    project_basis = project_shots || constrained
     min(window_batch,basis_chunk_bytes,event_chunk)>0 || throw(ArgumentError("Invalid chunk settings"))
     limits, filter, turns = shot_analysis_settings(windows, alpha, reg, quadrant_filter, rotation, quarter_turns)
     h5open(checkpoint,"r") do file
@@ -441,20 +472,25 @@ function pbasex_shot_yields(checkpoint; basis, windows, geometry=nothing, center
             fit = shot_basis_setup(f, layout, filter, turns, geometry, alpha, reg)
             (; U, pixels, lookup, fraction) = fit
             columns = max(1,basis_chunk_bytes ÷ (8*pixels))
-            resident = resident_u && !project_shots ? read(U) : nothing
-            projected = project_shots ? project_shot_coordinates(U,resident_u ? size(U,2) : columns,
+            integrals = constrained ? stack(last(window_integrals(fit.energy, window)) for window in limits) : nothing
+            resident = resident_u && !project_basis ? read(U) : nothing
+            projected = project_basis ? project_shot_coordinates(U,resident_u ? size(U,2) : columns,
                 file,layout,ids,index,weights,lookup,fraction,event_chunk) : nothing
             yields = Matrix{Float64}(undef,length(ids),length(limits))
-            for first in 1:window_batch:length(limits)
-                indices = first:min(length(limits),first+window_batch-1)
-                coordinates = shot_window_coordinates(fit, view(limits,indices), 1)
-                totals = if isnothing(projected)
-                    responses = shot_detector_responses(U, columns, resident, coordinates)
-                    shot_totals(file,layout,ids,index,weights,lookup,fraction,responses,event_chunk)
-                else
-                    transpose(coordinates) * transpose(projected)
+            if constrained
+                nonnegative_shot_yields!(yields, fit, projected, integrals, reg)
+            else
+                for first in 1:window_batch:length(limits)
+                    indices = first:min(length(limits),first+window_batch-1)
+                    coordinates = shot_window_coordinates(fit, view(limits,indices), 1)
+                    totals = if isnothing(projected)
+                        responses = shot_detector_responses(U, columns, resident, coordinates)
+                        shot_totals(file,layout,ids,index,weights,lookup,fraction,responses,event_chunk)
+                    else
+                        transpose(coordinates) * transpose(projected)
+                    end
+                    yields[:,indices] .= transpose(totals)
                 end
-                yields[:,indices] .= transpose(totals)
             end
             return (; shot_ids=ids, windows=Tuple.(limits), yields, geometry=fit.geometry)
         end

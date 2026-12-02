@@ -117,6 +117,8 @@ end
             images[i][3, [1, 5]] .= i
         end
         write_test_shots(checkpoint, images, 21:25)
+        single = joinpath(directory, "single.h5")
+        write_test_shots(single, images[1:1], 21:21)
         windows = [(0., 4.), (3.5, 4.), (0., 4.)]
         window_weights = ([0.5, 2., 1.5], [0., 1/24, 11/24], [0.5, 2., 1.5])
         angles = [0., 60., 90., 180.]
@@ -137,6 +139,37 @@ end
 
             options = (; basis, geometry, reg=0.2, windows, angles, replicates=24, block_length=2,
                        keep_replicates=true, normalize_angular=true)
+            if nonnegative === :spectrum
+                settings = (; basis, geometry, reg=options.reg, windows)
+                linear = pbasex_shot_yields(checkpoint; settings...)
+                @test isequal(linear, pbasex_shot_yields(checkpoint; settings..., nonnegative=:none))
+                @test minimum(linear.yields) < 0
+                @test_throws ArgumentError pbasex_shot_yields(checkpoint; settings..., nonnegative=:density)
+                @test_throws ArgumentError pbasex_shot_yields(checkpoint; settings..., nonnegative,
+                                                            windows=[(0., 5.)])
+                fitted = pbasex_shot_yields(checkpoint; settings..., nonnegative,
+                                            basis_chunk_bytes=256, event_chunk=5)
+                direct_spectra = [pbasex(image; basis, geometry, reg=options.reg, nonnegative,
+                                         make_images=false).IE for image in images]
+                expected = [sum(spectrum .* weights) for spectrum in direct_spectra, weights in window_weights]
+                @test fitted.shot_ids == collect(21:25)
+                @test fitted.windows == windows
+                @test fitted.geometry == geometry
+                @test fitted.yields ≈ expected atol=1e-10
+                @test minimum(fitted.yields) >= 0
+                @test all(iszero, fitted.yields[end, :])
+                @test fitted.yields[:, 1] == fitted.yields[:, 3]
+                @test any(fitted.yields .> max.(0., linear.yields) .+ 1e-6)
+
+                weights = [2., 0., 0.5, 1., 1.]
+                weighted = pbasex_shot_yields(checkpoint; settings..., nonnegative, shot_weights=weights,
+                                              resident_u=true, project_shots=true, window_batch=1)
+                @test weighted.yields ≈ weights .* expected atol=1e-10
+                lone = pbasex_shot_yields(single; settings..., nonnegative, windows=windows[1:1])
+                @test lone.shot_ids == [21]
+                @test size(lone.yields) == (1, 1)
+                @test only(lone.yields) ≈ expected[1, 1] atol=1e-10
+            end
             ordinary = pbasex_shots(checkpoint; options..., rng=Xoshiro(53))
             explicit = pbasex_shots(checkpoint; options..., rng=Xoshiro(53), nonnegative=:none)
             @test isequal(ordinary, explicit)

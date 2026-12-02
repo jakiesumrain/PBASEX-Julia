@@ -165,7 +165,9 @@ detector residuals when assessing its effect on experimental data.
 
 Pass the same option to `pbasex_shots` to obtain [bootstrap error bars
 from constrained refits](shot-uncertainties.md#bootstrap-a-nonnegative-spectrum).
-`pbasex_shot_yields` reports additive contributions from the linear fit.
+`pbasex_shot_yields` reports additive contributions by default and accepts
+`nonnegative=:spectrum` for independent constrained yields per shot.
+[Per-shot fitted yields](shot-uncertainties.md#per-shot-fitted-yields-in-acquisition-order)
 
 ### Fit a nonnegative density on a polar grid
 

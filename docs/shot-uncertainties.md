@@ -424,6 +424,20 @@ pooled window yield. Autocorrelation is undefined if all shots give the same
 yield. Calculate it within each run when the checkpoint contains multiple
 acquisition runs.
 
+Add `nonnegative=:spectrum` to fit each shot independently subject to a
+nonnegative spectrum at every native energy sample. The function integrates
+each fitted spectrum over all requested windows and returns the same
+shot-by-window matrix. Empty shots still give zero. The sum of these
+independent fits can differ from the constrained fit of the pooled image.
+Sparse shots can give upward-biased estimates in weak windows. For a
+pooled constrained estimate with bootstrap error bars, pass the same
+checkpoint and fit settings to `pbasex_shots` with `nonnegative=:spectrum`.
+
+This mode projects the shots once and reuses the spectrum constraint across
+all shots. Its projection has the same event-memory cost described above
+for the constrained bootstrap. Each shot supplies all windows from a single
+fit.
+
 To choose a block length, inspect the autocorrelation of the fitted
 yield for the window you plan to report. Then compare the bootstrap
 standard error across several lengths on the same record. For a ratio
