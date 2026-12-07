@@ -317,19 +317,20 @@ basis = BASISData("data/gaussian_r512_k256_l10_sigma1p6.h5"; make_images=false)
 
 # Repeat for each Float64 centroid histogram.
 oriented_frame = rotl90(frame)
-spectrum = pbasex(oriented_frame; basis, center=(474, 548), spectrum_only=true)
+spectrum = pbasex(oriented_frame; basis, center=(474, 548),
+                  spectrum_only=true, projection=:auto)
 energy, intensity = spectrum.E, spectrum.IE
 ```
 
 `spectrum_only=true` returns the native energy grid and energy density.
 The calculation keeps the full angular basis in the inversion and
 evaluates only the isotropic spectrum for an ordinary linear fit.
+The default `projection=:dense` uses dense multiplication.
 With `projection=:auto`, eligible sparse fits accumulate only the
 nonzero folded detector pixels. Signed values contribute with their
 original sign. The automatic path uses sparse projection up to 1/32
 occupancy of the folded basis grid and uses dense multiplication above
-that. Use `projection=:dense` to force dense multiplication or
-`projection=:sparse` to force sparse projection on an unweighted
+that. Use `projection=:sparse` to force sparse projection on an unweighted
 quadrant fit with image reconstruction and constraints off.
 
 Load the basis and run a representative frame before starting acquisition

@@ -38,10 +38,10 @@ grid and spectrum. This also skips image reconstruction.
   `BASISData(path; make_images=false)` to reuse the factors without opening
   the file on each call. A loaded basis supplies its geometry and grid.
   Image reconstruction defaults to off when the loaded basis lacks `Ginv`.
-- `projection=:auto` selects sparse projection for sufficiently sparse
-  unweighted quadrant images when reconstruction is off and
-  `nonnegative=:none`. Use `projection=:dense` to always use dense
-  multiplication or `projection=:sparse` to request the sparse path explicitly.
+- `projection=:dense` uses dense multiplication and is the default.
+  Use `projection=:auto` to select sparse projection for sufficiently
+  sparse unweighted quadrant images when reconstruction is off and
+  `nonnegative=:none`. Use `projection=:sparse` to request that path explicitly.
 - `geometry` selects quadrant or half-plane fitting and must match the basis file.
 - `center=(column, row)` and `quadrant_filter` select the detector pixels.
 - `nonnegative=:spectrum` constrains the angle-integrated spectrum at the
@@ -60,7 +60,7 @@ function pbasex(image::AbstractMatrix{Float64};
                 geometry=basis isa BASISData ? basis.geometry : :quadrant,
                 spectrum_only::Bool=false,
                 make_images::Bool=!spectrum_only && (basis isa AbstractString || !isnothing(basis.Ginv)),
-                projection::Symbol=:auto,
+                projection::Symbol=:dense,
                 nonnegative=:none,
                 constraint_angles=nothing,
                 options...)

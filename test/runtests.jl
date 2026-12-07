@@ -159,6 +159,10 @@ using Test
             image[11, 11] = 1 # folds onto the same pixel as the previous hit
             settings = (; center=(9, 9), reg=0.0125, alpha=0.25)
             dense = pbasex(image; basis=path, make_images=false, projection=:dense, settings...)
+            default = pbasex(image; basis=path, make_images=false, settings...)
+            @test isequal(default.IE, dense.IE)
+            @test isequal(default.coefficients, dense.coefficients)
+            @test isequal(default.betas, dense.betas)
             path_spectrum = pbasex(image; basis=path, spectrum_only=true, projection=:dense, settings...)
             mv(path, joinpath(dir, "offline.h5"))
             resident = pbasex(image; basis, projection=:dense, settings...)
