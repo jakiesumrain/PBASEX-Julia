@@ -18,6 +18,7 @@ include("spectrum_constraints.jl")
 include("density_constraints.jl")
 include("inversion.jl")
 include("shot_uncertainties.jl")
+include("centroid_spectrum.jl")
 
 using .MathUtils
 using .ImageProcessing: fold_quadrants, unfold_quadrant, resize_folded_quadrant
@@ -29,6 +30,8 @@ using .Inversion: pbasex, pbasex_counts
 export pbasex, pbasex_counts, PBASEXResult, BASISData
 using .ShotUncertainties: pbasex_shots, pbasex_shot_yields
 export pbasex_shots, pbasex_shot_yields
+using .CentroidSpectra: CentroidSpectrum
+export CentroidSpectrum
 export build_forward_basis, build_central_slice_basis
 export fold_quadrants, unfold_quadrant, resize_folded_quadrant, leg, greet
 

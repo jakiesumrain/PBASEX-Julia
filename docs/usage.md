@@ -334,3 +334,22 @@ quadrant fit with image reconstruction and constraints off.
 
 Load the basis and run a representative frame before starting acquisition
 to account for file I/O and first-call compilation.
+
+### Fit HGCM detections directly
+
+For an unweighted quadrant fit, prepare a `CentroidSpectrum` once using
+the original frame shape and center. Pass the existing detections from
+HGCM's `centroid!` directly to the prepared fit.
+
+```julia
+fit = CentroidSpectrum(basis, (1024, 1024); center=(477, 474), rotation=90)
+
+# Repeat after centroiding each frame.
+E, IE = fit(detections)
+```
+
+Each detection contributes one count at `(floor(Int, y), floor(Int, x))`
+in the original detector grid. HGCM's brightness weight does not enter
+the count spectrum. The fit applies the same rotation, quadrant folding,
+and averaging as the histogram workflow. It builds no full detector image
+and reuses the mapping for each frame.

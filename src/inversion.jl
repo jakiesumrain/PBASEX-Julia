@@ -252,12 +252,17 @@ function fit_basis(basis::BASISData{Float64}, input)
 end
 
 function project_folded_pixels(U, pixels, projection)
-    # A conservative crossover measured with the 512-radius basis.
-    if projection === :auto && count(!iszero, pixels) > length(pixels) ÷ 32
+    if projection === :auto && count(!iszero, pixels) > sparse_projection_limit(length(pixels))
         return U' * pixels
     end
     occupied = findall(!iszero, pixels)
-    values = pixels[occupied]
+    return project_occupied_pixels(U, occupied, pixels[occupied])
+end
+
+# A conservative crossover measured with the 512-radius basis.
+sparse_projection_limit(pixels) = pixels ÷ 32
+
+function project_occupied_pixels(U, occupied, values)
     result = zeros(eltype(U), size(U, 2))
     isempty(occupied) && return result
     # U is column-major. Visit occupied rows in order within each column.
