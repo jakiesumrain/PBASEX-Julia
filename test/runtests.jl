@@ -147,6 +147,46 @@ using Test
         end
     end
 
+    @testset "Resident basis and sparse live spectrum" begin
+        mktempdir() do dir
+            path = joinpath(dir, "live.h5")
+            basis = BASISData(path; x=0:7, k=[1.5, 4.5, 6.5], l=[0, 2, 4],
+                              make_images=false)
+            image = zeros(17, 17)
+            image[6, 12] = 3.5
+            image[11, 8] = -2.5
+            image[7, 7] = -1
+            image[11, 11] = 1 # folds onto the same pixel as the previous hit
+            settings = (; center=(9, 9), reg=0.0125, alpha=0.25)
+            dense = pbasex(image; basis=path, make_images=false, projection=:dense, settings...)
+            path_spectrum = pbasex(image; basis=path, spectrum_only=true, projection=:dense, settings...)
+            mv(path, joinpath(dir, "offline.h5"))
+            resident = pbasex(image; basis, projection=:dense, settings...)
+            sparse = pbasex(image; basis, projection=:sparse, settings...)
+            @test resident.IE == dense.IE
+            @test resident.coefficients == dense.coefficients
+            @test sparse.coefficients ≈ dense.coefficients
+            @test isapprox(sparse.betas[2:end, :], dense.betas[2:end, :]; rtol=1e-9, atol=1e-10)
+            @test isnothing(resident.inverted_image)
+            @test keys(path_spectrum) == (:E, :IE)
+            for projection in (:dense, :sparse, :auto)
+                spectrum = pbasex(image; basis, projection, spectrum_only=true, settings...)
+                @test spectrum.E == dense.E
+                @test spectrum.IE ≈ dense.IE
+                zero_fit = pbasex(zero(image); basis, projection, settings...)
+                @test all(iszero, zero_fit.IE)
+                @test all(isnan, zero_fit.betas)
+                @test all(iszero, pbasex(zero(image); basis, projection, spectrum_only=true, settings...).IE)
+            end
+            @test pbasex(ones(size(image)); basis, spectrum_only=true).IE ≈
+                  pbasex(ones(size(image)); basis, spectrum_only=true, projection=:dense).IE
+            @test_throws ArgumentError pbasex(image; basis, make_images=true)
+            @test_throws ArgumentError pbasex(image; basis, geometry=:half_plane)
+            @test_throws ArgumentError pbasex(image; basis, x=0:7)
+            @test_throws ArgumentError pbasex(image; basis, projection=:sparse, nonnegative=:spectrum)
+        end
+    end
+
     @testset "package inversion and basis file round trip" begin
         mktempdir() do dir
             x = collect(0:7)
@@ -162,6 +202,9 @@ using Test
             result = pbasex(image; basis)
             @test result isa PBASEXResult{Float64}
             @test result.coefficients ≈ coefficients
+            loaded = pbasex(image; basis=data)
+            @test loaded.IE == result.IE
+            @test loaded.inverted_image == result.inverted_image
             half = pbasex(image; basis=joinpath(dir, "half.h5"), x, k, l, geometry=:half_plane)
             @test half.coefficients ≈ result.coefficients
             @test half.IE ≈ result.IE

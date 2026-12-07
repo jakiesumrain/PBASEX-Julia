@@ -16,7 +16,7 @@ using ..MathUtils: detector_dimensions, axial_coordinates
 export pbasex, pbasex_counts
 
 """
-    pbasex(image; basis, geometry=:quadrant, nonnegative=:none, options...) -> PBASEXResult
+    pbasex(image; basis, spectrum_only=false, geometry, nonnegative=:none, options...)
 
 Invert a floating-point detector image with a vertical physical symmetry
 axis. The default `geometry=:quadrant` folds about both image axes and fits
@@ -29,10 +29,19 @@ file supplies the grid and matrices. A new path creates a file using
 the requested basis settings. Select `radial_basis=:cubic_bspline` to
 build a compact radial basis. The default is Gaussian. Pass
 `make_images=false` to calculate only spectra, anisotropies, and coefficients.
+Pass `spectrum_only=true` to calculate and return just the native energy
+grid and spectrum. This also skips image reconstruction.
 
 # Arguments
 - `image` holds measured detector intensities in an `AbstractMatrix{Float64}`.
-- `basis` is the path of the HDF5 basis file.
+- `basis` is an HDF5 file path or a loaded `BASISData{Float64}`. Load with
+  `BASISData(path; make_images=false)` to reuse the factors without opening
+  the file on each call. A loaded basis supplies its geometry and grid.
+  Image reconstruction defaults to off when the loaded basis lacks `Ginv`.
+- `projection=:auto` selects sparse projection for sufficiently sparse
+  unweighted quadrant images when reconstruction is off and
+  `nonnegative=:none`. Use `projection=:dense` to always use dense
+  multiplication or `projection=:sparse` to request the sparse path explicitly.
 - `geometry` selects quadrant or half-plane fitting and must match the basis file.
 - `center=(column, row)` and `quadrant_filter` select the detector pixels.
 - `nonnegative=:spectrum` constrains the angle-integrated spectrum at the
@@ -43,16 +52,25 @@ build a compact radial basis. The default is Gaussian. Pass
 
 # Returns
 A `PBASEXResult` with the fitted spectrum, anisotropies and their Legendre
-orders, coefficients, and optional reconstructed images.
+orders, coefficients, and optional reconstructed images. With
+`spectrum_only=true`, returns a named tuple with just `E` and `IE`.
 """
 function pbasex(image::AbstractMatrix{Float64};
-                basis::AbstractString,
-                geometry=:quadrant,
+                basis::Union{AbstractString,BASISData{Float64}},
+                geometry=basis isa BASISData ? basis.geometry : :quadrant,
+                spectrum_only::Bool=false,
+                make_images::Bool=!spectrum_only && (basis isa AbstractString || !isnothing(basis.Ginv)),
+                projection::Symbol=:auto,
                 nonnegative=:none,
                 constraint_angles=nothing,
                 options...)
     density_angles = density_constraint_angles(nonnegative, constraint_angles)
-    return fit_projection(image, basis, geometry, options, nothing; nonnegative, density_angles)
+    projection in (:auto, :dense, :sparse) ||
+        throw(ArgumentError("projection must be :auto, :dense, or :sparse"))
+    spectrum_only && make_images &&
+        throw(ArgumentError("spectrum_only=true requires make_images=false"))
+    return fit_projection(image, basis, geometry, (; options..., make_images), nothing;
+                          nonnegative, density_angles, spectrum_only, projection)
 end
 
 """
@@ -127,9 +145,10 @@ end
 
 function fit_projection(image::AbstractMatrix{T}, basis, geometry, options, windows;
                         native_errors=true, polar_angles=nothing, normalize_angular=false,
-                        nonnegative=:none, density_angles=nothing) where T
+                        nonnegative=:none, density_angles=nothing,
+                        spectrum_only=false, projection=:dense) where T
     fit_input = pre_process_image(image, basis, options, geometry; counting=!isnothing(windows))
-    basis_data = BASISData{T}(basis; fit_input.basis_options..., fit_input.make_images)
+    basis_data = fit_basis(basis, fit_input)
     detector_coordinates, radial_centers, legendre_orders = basis_data.x, basis_data.k, basis_data.l
     validate_angular_orders(legendre_orders, geometry)
     detector_side = length(detector_coordinates)
@@ -138,13 +157,27 @@ function fit_projection(image::AbstractMatrix{T}, basis, geometry, options, wind
 
     U, S, V = basis_data.U, basis_data.S, basis_data.V
     singular_value_filter = inverse_filter(S, fit_input.regularization, size(U, 1), size(V, 1))
-    coordinates = singular_value_filter .* (U' * vec(fit_input.fit_pixels))
-    coefficient_vector = V * coordinates
+    sparse_eligible = geometry === :quadrant && !fit_input.make_images &&
+                      isnothing(basis_data.weights) && nonnegative === :none
+    projection === :sparse && !sparse_eligible &&
+        throw(ArgumentError("Sparse projection requires an unweighted quadrant fit with make_images=false and nonnegative=:none"))
+    pixels = vec(fit_input.fit_pixels)
+    projected = sparse_eligible && projection !== :dense ?
+        project_folded_pixels(U, pixels, projection) : U' * pixels
+    coordinates = singular_value_filter .* projected
+    # Spectrum-only fits still use all fitted orders in the inverse. Only
+    # the isotropic rows of V are needed to evaluate the linear spectrum.
+    isotropic_only = spectrum_only && nonnegative === :none
+    coefficient_rows = isotropic_only ? view(V, 1:radial_count, :) : V
+    coefficient_vector = coefficient_rows * coordinates
     radii_pixels = T.(detector_coordinates)
     energy = fit_input.energy_scale .* radii_pixels.^2
     # Convert each velocity-space profile to a density per unit energy.
     # The radial measure r² dr and E = alpha * r² give r / (2 * alpha).
     energy_jacobian = radii_pixels ./ (2 * fit_input.energy_scale)
+    if isotropic_only
+        return (; E=energy, IE=energy_jacobian .* (basis_data.frk' * coefficient_vector))
+    end
     polar_coefficients = reshape(coefficient_vector, radial_count, angular_count)
     energy_profiles = energy_jacobian .* (basis_data.frk' * polar_coefficients)
     energy_spectrum = energy_profiles[:, 1]
@@ -170,6 +203,7 @@ function fit_projection(image::AbstractMatrix{T}, basis, geometry, options, wind
         energy_spectrum = max.(zero(T), energy_profiles[:, 1])
         energy_spectrum[zero_isotropic] .= zero(T)
     end
+    spectrum_only && return (; E=energy, IE=energy_spectrum)
     # Normalize each anisotropic component by the isotropic spectrum.
     anisotropy_parameters = energy_profiles[:, 2:end] ./ energy_spectrum
     anisotropy_parameters[iszero.(energy_spectrum), :] .= T(NaN)
@@ -202,6 +236,39 @@ function fit_projection(image::AbstractMatrix{T}, basis, geometry, options, wind
     return summarize_counting_errors(result, basis_data, singular_value_filter,
                                      fit_input.count_variance, fit_input.energy_scale, windows;
                                      native_errors, polar_angles, normalize_angular)
+end
+
+fit_basis(path::AbstractString, input) =
+    BASISData{Float64}(path; input.basis_options..., input.make_images)
+
+function fit_basis(basis::BASISData{Float64}, input)
+    basis.geometry === input.basis_options[:geometry] ||
+        throw(ArgumentError("Requested geometry differs from the loaded basis geometry"))
+    isequal(basis.weights, input.basis_options[:weights]) ||
+        throw(ArgumentError("Folded detector weights differ from the loaded basis weights"))
+    input.make_images && isnothing(basis.Ginv) &&
+        throw(ArgumentError("Image reconstruction requires a basis loaded with make_images=true"))
+    return basis
+end
+
+function project_folded_pixels(U, pixels, projection)
+    # A conservative crossover measured with the 512-radius basis.
+    if projection === :auto && count(!iszero, pixels) > length(pixels) ÷ 32
+        return U' * pixels
+    end
+    occupied = findall(!iszero, pixels)
+    values = pixels[occupied]
+    result = zeros(eltype(U), size(U, 2))
+    isempty(occupied) && return result
+    # U is column-major. Visit occupied rows in order within each column.
+    @inbounds for col in axes(U, 2)
+        total = zero(eltype(U))
+        for i in eachindex(occupied)
+            total += U[occupied[i], col] * values[i]
+        end
+        result[col] = total
+    end
+    return result
 end
 
 mirror_quadrant(pixels) = unfold_quadrant(pixels; quadrant_count=1)
@@ -244,7 +311,11 @@ function pre_process_image(image::AbstractMatrix{T}, basis_file, options, geomet
     end
     haskey(options, :l) && validate_angular_orders(options[:l], geometry)
 
-    detector_coordinates = if haskey(options, :x)
+    detector_coordinates = if basis_file isa BASISData
+        isempty(intersect(keys(options), basis_keys)) ||
+            throw(ArgumentError("Basis construction options cannot be used with a loaded BASISData"))
+        basis_file.x
+    elseif haskey(options, :x)
         collect(Int, options[:x])
     elseif isfile(basis_file)
         basis_grid(basis_file)
