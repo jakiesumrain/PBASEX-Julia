@@ -1,7 +1,8 @@
 module CentroidSpectra
 
 using ..PBASEXTypes: BASISData
-using ..Inversion: inverse_filter, project_occupied_pixels, sparse_projection_limit, validate_angular_orders
+using ..Inversion: inverse_filter, project_occupied_pixels, sparse_projection_limit,
+                   validate_angular_orders, validate_detector_rows
 using ..ImageProcessing: rotation_turns, rotated_grid
 using ..ShotUncertainties: fold_lookup
 
@@ -41,6 +42,7 @@ function CentroidSpectrum(basis::BASISData{Float64}, shape::Tuple{Int,Int};
                           center, rotation=0, quadrant_filter=[1,1,1,1], alpha=1.0, reg=0.0)
     basis.geometry === :quadrant && isnothing(basis.weights) ||
         throw(ArgumentError("Centroid spectra require an unweighted quadrant basis"))
+    validate_detector_rows(basis, length(basis.x)^2)
     validate_angular_orders(basis.l, basis.geometry)
     length(quadrant_filter) == 4 && all(in((0,1)), quadrant_filter) && any(isone, quadrant_filter) ||
         throw(ArgumentError("Select at least one of four quadrants with a binary filter"))

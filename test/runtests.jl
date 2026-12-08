@@ -191,6 +191,21 @@ using Test
         end
     end
 
+    @testset "Resident basis detector dimensions" begin
+        image = zeros(5, 5)
+        image[5, 5] = 1.0
+        center = (3, 3)
+        for detector_rows in (8, 10)
+            basis = BASISData(; x=0:2, k=[1.0], l=[0], U=ones(detector_rows, 1),
+                              S=[1.0], V=ones(1, 1), make_images=false)
+            for projection in (:dense, :sparse, :auto)
+                @test_throws DimensionMismatch pbasex(image; basis, center, projection,
+                                                      spectrum_only=true)
+            end
+            @test_throws DimensionMismatch CentroidSpectrum(basis, size(image); center)
+        end
+    end
+
     @testset "Direct centroid spectra match binned frames" begin
         mktempdir() do dir
             basis = BASISData(joinpath(dir, "centroids.h5"); x=0:7, k=[1.5, 4.5, 6.5],

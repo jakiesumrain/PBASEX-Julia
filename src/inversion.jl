@@ -244,11 +244,19 @@ fit_basis(path::AbstractString, input) =
 function fit_basis(basis::BASISData{Float64}, input)
     basis.geometry === input.basis_options[:geometry] ||
         throw(ArgumentError("Requested geometry differs from the loaded basis geometry"))
+    validate_detector_rows(basis, length(input.fit_pixels))
     isequal(basis.weights, input.basis_options[:weights]) ||
         throw(ArgumentError("Folded detector weights differ from the loaded basis weights"))
     input.make_images && isnothing(basis.Ginv) &&
         throw(ArgumentError("Image reconstruction requires a basis loaded with make_images=true"))
     return basis
+end
+
+function validate_detector_rows(basis::BASISData, expected_rows)
+    actual_rows = size(basis.U, 1)
+    actual_rows == expected_rows ||
+        throw(DimensionMismatch("Basis U has $actual_rows detector rows, expected $expected_rows"))
+    return nothing
 end
 
 function project_folded_pixels(U, pixels, projection)
