@@ -307,17 +307,138 @@ different values of `alpha` and `reg`.
 
 ## Live spectra from single-shot images
 
+HGCM.jl can send each finalized centroid directly to PBASEX as it processes
+a raw frame. PBASEX accumulates the linear spectrum using a precomputed
+response for each folded pixel. The same setup can fit successive frames
+without building a centroid histogram for each shot. [HGCM.jl repository](https://github.com/jakiesumrain/HGCM.jl)
+
+### Set up the packages and basis
+
+Use Julia 1.10 or later in the Julia 1 series. Use current `main` for both
+repositories. Run the clone commands for any checkout you still need.
+The example expects the repositories in sibling directories.
+
+```sh
+git clone https://github.com/jakiesumrain/PBASEX-Julia.git
+git clone https://github.com/jakiesumrain/HGCM.jl.git
+cd PBASEX-Julia
+julia --project=. -e 'using Pkg; Pkg.instantiate()'
+```
+
+The script below adds the sibling HGCM project to Julia's load path. Run
+the setup and the script from `PBASEX-Julia` so their relative paths resolve.
+
+The callback fit requires a square frame and an unweighted quadrant basis.
+It assumes reflection symmetry about both detector axes. Reuse an existing
+basis or create one before acquisition.
+For example, start Julia with `julia --project=. --threads=auto` and build a
+Gaussian basis with 512 radial samples, 256 centers, and Legendre orders 0,
+2, and 4. Choose a grid that covers the radii of interest for your detector.
+[Basis settings and file reuse](bases.md#select-a-basis)
+
+```julia
+using PBASEX
+
+basis_path = joinpath(mkpath("data"), "live_r512_k256_l4_sigma1p6.h5")
+BASISData(basis_path; x=0:511, k=0.5:2:510.5, l=0:2:4,
+          params=[1.6], make_images=false)
+```
+
+### Pass each HGCM detection to the fit as it is finalized
+
+Save the example as `live_spectrum.jl`. It reads one `UInt16` frame from
+`raw/data`, a three-dimensional HDF5 dataset with axes `(x, y, shot)` in
+Julia. For another storage layout, change the frame read to match it.
+If your acquisition already supplies a matrix in that order, use it
+directly as `frame`.
+
+Set `center` to the one-based `(column, row)` detector center **before**
+rotation. Set `rotation` to a counterclockwise multiple of 90° that aligns
+the physical symmetry axis vertically. The example maps `(477, 474)` to
+`(474, 548)` on a 1024 × 1024 detector. PBASEX applies the rotation to a
+lookup table during setup, while HGCM reads the original frame. The
+centroiding settings shown are for one detector run. Choose the threshold,
+area limits, and merge radius for your data. [HGCM parameter selection](https://github.com/jakiesumrain/HGCM.jl/blob/main/docs/parameter-selection.md)
+
+```julia
+pushfirst!(LOAD_PATH, abspath("..", "HGCM.jl"))
+
+using HDF5: h5open
+using HGCM: Settings, Workspace, clipped_background!, foreach_detection!
+using PBASEX
+
+raw_path, basis_path, shot, output_path = ARGS
+shot_index = parse(Int, shot)
+frame = h5open(raw_path, "r") do file
+    file["raw/data"][:, :, shot_index]
+end
+
+# HGCM uses frame[x, y]. PBASEX expects (rows, columns).
+columns, rows = size(frame)
+isfile(basis_path) || error("Basis file not found at $basis_path")
+fit = let basis = BASISData(basis_path; make_images=false)
+    PrecomputedCentroidSpectrum(basis, (rows, columns);
+        center=(477, 474), rotation=90, alpha=1.0, reg=10.0)
+end
+workspace = Workspace(labeling=:tiled)
+settings = Settings(threshold=28, min_area=2, overlap_area=200, merge_radius=1.5)
+accumulator = CentroidSpectrumAccumulator(fit)
+
+function spectrum_from_frame!(accumulator, workspace, frame, settings)
+    PBASEX.reset!(accumulator)
+    background = clipped_background!(workspace, frame)
+    foreach_detection!(accumulator, workspace, frame, settings; background)
+    return PBASEX.spectrum(accumulator)
+end
+
+spectrum = spectrum_from_frame!(accumulator, workspace, frame, settings)
+open(output_path, "w") do io
+    println(io, "E,IE")
+    for (energy, density) in zip(spectrum.E, spectrum.IE)
+        println(io, energy, ',', density)
+    end
+end
+```
+
+Pass the raw file, existing basis, one-based shot number, and output CSV.
+
+```sh
+julia --project=. --threads=8 live_spectrum.jl raw_shots.h5 data/live_r512_k256_l4_sigma1p6.h5 1 shot_1.csv
+```
+
+With `alpha=1.0`, `E` is the native (r^2) grid in px² and `IE` is the
+fitted electron yield density in electrons per px². Set `alpha` to your
+energy calibration in eV per px² to obtain `E` in eV and `IE` in electrons
+per eV. The fit keeps all Legendre orders in the basis and returns the
+angle-integrated spectrum.
+
+With fixed binning and fit settings, summing the linear shot spectra agrees
+with fitting the pooled centroid histogram to floating-point precision.
+
+For later frames with the same shape and settings, reuse the workspace,
+fit, and accumulator. Call `spectrum_from_frame!` once per frame. It clears
+the accumulator before processing, including after an interrupted shot.
+Frames processed concurrently can share the fit and each need their own
+HGCM workspace and PBASEX accumulator. Prepare the fit and run a
+representative frame before acquisition to account for setup and compilation.
+The response table uses eight bytes per radial center per folded pixel,
+or 512 MiB for 256 centers on a 512 × 512 grid. Rebuild it if you change
+the basis, frame shape, center, rotation, quadrant selection, calibration,
+or regularization.
+
+### Fit a prepared centroid histogram
+
 Load the factors once, then call `pbasex` with the same basis for each
 frame. Orient each histogram so the physical symmetry axis is vertical.
 The center uses one-based `(column, row)` coordinates in the oriented
 histogram.
 
 ```julia
-basis = BASISData("data/gaussian_r512_k256_l10_sigma1p6.h5"; make_images=false)
+basis = BASISData("data/live_r512_k256_l4_sigma1p6.h5"; make_images=false)
 
 # Repeat for each Float64 centroid histogram.
-oriented_frame = rotl90(frame)
-spectrum = pbasex(oriented_frame; basis, center=(474, 548),
+oriented_histogram = rotl90(count_histogram)
+spectrum = pbasex(oriented_histogram; basis, center=(474, 548), reg=10.0,
                   spectrum_only=true, projection=:auto)
 energy, intensity = spectrum.E, spectrum.IE
 ```
@@ -333,9 +454,6 @@ occupancy of the folded basis grid and uses dense multiplication above
 that. Use `projection=:sparse` to force sparse projection on an unweighted
 quadrant fit with image reconstruction and constraints off.
 
-Load the basis and run a representative frame before starting acquisition
-to account for file I/O and first-call compilation.
-
 ### Fit HGCM detections directly
 
 For an unweighted quadrant fit, prepare a `CentroidSpectrum` once using
@@ -343,7 +461,8 @@ the original frame shape and center. Pass the existing detections from
 HGCM's `centroid!` directly to the prepared fit.
 
 ```julia
-fit = CentroidSpectrum(basis, (1024, 1024); center=(477, 474), rotation=90)
+fit = CentroidSpectrum(basis, (1024, 1024);
+    center=(477, 474), rotation=90, reg=10.0)
 
 # Repeat after centroiding each frame.
 E, IE = fit(detections)
@@ -371,33 +490,5 @@ Use `PrecomputedCentroidSpectrum(sparse_fit)` to reuse the settings of an
 existing `CentroidSpectrum`. The constructor precomputes each folded pixel's
 response in the isotropic radial coefficients. Each detection adds one
 weighted response column. The fit then evaluates the coefficients on the
-native energy grid. Results agree with the sparse fit to floating-point
-precision.
-
-Build the response before acquisition. The table uses eight bytes per radial
-center per folded pixel, or 512 MiB for 256 centers on a 512 × 512 folded
-grid. The prepared fit holds the response table, detector lookup and radial
-data. Prepare it again after changing the basis or fit settings.
-
-### Pass each HGCM detection to the fit as it is finalized
-
-When using HGCM's `foreach_detection!`, prepare a
-`CentroidSpectrumAccumulator` from the precomputed fit. The accumulator
-receives each finalized detection and updates the frame's coefficients.
-
-```julia
-using HGCM
-
-accumulator = CentroidSpectrumAccumulator(fit)
-
-# Repeat for each frame using the same geometry and fit settings.
-PBASEX.reset!(accumulator)
-background = clipped_background!(workspace, frame)
-foreach_detection!(accumulator, workspace, frame, settings; background)
-E, IE = PBASEX.spectrum(accumulator)
-```
-
-Reset the accumulator at the start of every frame, including after an
-interrupted call. Read the spectrum after HGCM completes the frame.
-Concurrent frames can share the prepared fit and each need their own
-HGCM workspace and PBASEX accumulator.
+native energy grid. With the same fit settings, results agree with the
+sparse fit to floating-point precision.
