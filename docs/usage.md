@@ -378,3 +378,26 @@ Build the response before acquisition. The table uses eight bytes per radial
 center per folded pixel, or 512 MiB for 256 centers on a 512 × 512 folded
 grid. The prepared fit holds the response table, detector lookup and radial
 data. Prepare it again after changing the basis or fit settings.
+
+### Pass each HGCM detection to the fit as it is finalized
+
+When using HGCM's `foreach_detection!`, prepare a
+`CentroidSpectrumAccumulator` from the precomputed fit. The accumulator
+receives each finalized detection and updates the frame's coefficients.
+
+```julia
+using HGCM
+
+accumulator = CentroidSpectrumAccumulator(fit)
+
+# Repeat for each frame using the same geometry and fit settings.
+PBASEX.reset!(accumulator)
+background = clipped_background!(workspace, frame)
+foreach_detection!(accumulator, workspace, frame, settings; background)
+E, IE = PBASEX.spectrum(accumulator)
+```
+
+Reset the accumulator at the start of every frame, including after an
+interrupted call. Read the spectrum after HGCM completes the frame.
+Concurrent frames can share the prepared fit and each need their own
+HGCM workspace and PBASEX accumulator.

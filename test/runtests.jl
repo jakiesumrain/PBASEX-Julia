@@ -243,6 +243,25 @@ using Test
             end
             response_fit = PrecomputedCentroidSpectrum(basis, shape; center)
             @test response_fit(hits).IE ≈ CentroidSpectrum(basis, shape; center)(hits).IE
+            @testset "Per-detection accumulator" begin
+                accumulator = CentroidSpectrumAccumulator(response_fit)
+                another = CentroidSpectrumAccumulator(response_fit)
+                expected = response_fit(hits)
+                @test all(iszero, PBASEX.spectrum(accumulator).IE)
+                for hit in hits
+                    @test isnothing(accumulator(hit))
+                end
+                snapshot = PBASEX.spectrum(accumulator)
+                @test isequal(snapshot, expected)
+                @test all(iszero, PBASEX.spectrum(another).IE)
+
+                @test_throws ArgumentError accumulator(centroid(NaN, 2.0))
+                @test PBASEX.reset!(accumulator) === accumulator
+                @test all(iszero, PBASEX.spectrum(accumulator).IE)
+                @test isequal(snapshot, expected)
+                foreach(accumulator, hits[1:3])
+                @test isequal(PBASEX.spectrum(accumulator), response_fit(hits[1:3]))
+            end
             @test_throws ArgumentError CentroidSpectrum(basis, shape; center, rotation=45)
             @test_throws ArgumentError CentroidSpectrum(basis, shape; center, quadrant_filter=zeros(Int, 4))
         end

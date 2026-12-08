@@ -6,7 +6,7 @@ using ..Inversion: inverse_filter, project_occupied_pixels, sparse_projection_li
 using ..ImageProcessing: rotation_turns, rotated_grid
 using ..ShotUncertainties: fold_lookup
 
-export CentroidSpectrum, PrecomputedCentroidSpectrum
+export CentroidSpectrum, PrecomputedCentroidSpectrum, CentroidSpectrumAccumulator
 
 """
     CentroidSpectrum(basis, shape; center, rotation=0, quadrant_filter=[1,1,1,1], alpha=1.0, reg=0.0)
@@ -147,20 +147,70 @@ function PrecomputedCentroidSpectrum(fit::CentroidSpectrum)
                                      response, basis.frk, fit.energy, fit.jacobian)
 end
 
-function (fit::PrecomputedCentroidSpectrum)(detections)
-    coefficients = zeros(size(fit.response, 1))
-    rows, columns = size(fit.folded_rows)
-    for hit in detections
-        pixel = centroid_pixel(hit, rows, columns)
-        index = fit.folded_rows[pixel]
-        iszero(index) && continue
-        weight = fit.multiplicity[pixel] / fit.quadrant_count
-        column = view(fit.response, :, index)
-        @inbounds @simd for k in eachindex(coefficients, column)
-            coefficients[k] += weight * column[k]
-        end
+"""
+    CentroidSpectrumAccumulator(fit::PrecomputedCentroidSpectrum)
+
+Accumulate the spectrum of one frame a detection at a time. Call
+`accumulator(hit)` for each detection, then call `PBASEX.spectrum(accumulator)`
+to get the result. Use `PBASEX.reset!(accumulator)` before each frame.
+
+# Arguments
+- `fit` supplies the folded pixel lookup and the precomputed response table.
+  Accumulators can share a fit. Use a separate accumulator for each concurrent
+  frame.
+
+# Returns
+A callable accumulator initialized with zero coefficients.
+"""
+struct CentroidSpectrumAccumulator
+    fit::PrecomputedCentroidSpectrum
+    coefficients::Vector{Float64}
+
+    function CentroidSpectrumAccumulator(fit::PrecomputedCentroidSpectrum)
+        return new(fit, zeros(size(fit.response, 1)))
     end
-    return (; E=copy(fit.energy), IE=fit.jacobian .* (fit.radial_values' * coefficients))
+end
+
+@inline function (accumulator::CentroidSpectrumAccumulator)(hit)
+    fit = accumulator.fit
+    rows, columns = size(fit.folded_rows)
+    pixel = centroid_pixel(hit, rows, columns)
+    index = fit.folded_rows[pixel]
+    iszero(index) && return nothing
+    weight = fit.multiplicity[pixel] / fit.quadrant_count
+    column = view(fit.response, :, index)
+    coefficients = accumulator.coefficients
+    @inbounds @simd for k in eachindex(coefficients, column)
+        coefficients[k] += weight * column[k]
+    end
+    return nothing
+end
+
+"""
+    reset!(accumulator::CentroidSpectrumAccumulator)
+
+Clear the accumulated coefficients and return the accumulator.
+"""
+function reset!(accumulator::CentroidSpectrumAccumulator)
+    fill!(accumulator.coefficients, 0.0)
+    return accumulator
+end
+
+"""
+    spectrum(accumulator::CentroidSpectrumAccumulator)
+
+Return `(; E, IE)` for the detections accumulated so far. The returned arrays
+belong to this result and can be kept across resets.
+"""
+function spectrum(accumulator::CentroidSpectrumAccumulator)
+    fit = accumulator.fit
+    return (; E=copy(fit.energy), IE=fit.jacobian .* (fit.radial_values' * accumulator.coefficients))
+end
+
+function (fit::PrecomputedCentroidSpectrum)(detections)
+    accumulator = CentroidSpectrumAccumulator(fit)
+    foreach(accumulator, detections)
+    return spectrum(accumulator)
 end
 
 end
