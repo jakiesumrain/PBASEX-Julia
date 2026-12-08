@@ -147,6 +147,126 @@ using Test
         end
     end
 
+    @testset "Resident basis and sparse live spectrum" begin
+        mktempdir() do dir
+            path = joinpath(dir, "live.h5")
+            basis = BASISData(path; x=0:7, k=[1.5, 4.5, 6.5], l=[0, 2, 4],
+                              make_images=false)
+            image = zeros(17, 17)
+            image[6, 12] = 3.5
+            image[11, 8] = -2.5
+            image[7, 7] = -1
+            image[11, 11] = 1 # folds onto the same pixel as the previous hit
+            settings = (; center=(9, 9), reg=0.0125, alpha=0.25)
+            dense = pbasex(image; basis=path, make_images=false, projection=:dense, settings...)
+            default = pbasex(image; basis=path, make_images=false, settings...)
+            @test isequal(default.IE, dense.IE)
+            @test isequal(default.coefficients, dense.coefficients)
+            @test isequal(default.betas, dense.betas)
+            path_spectrum = pbasex(image; basis=path, spectrum_only=true, projection=:dense, settings...)
+            mv(path, joinpath(dir, "offline.h5"))
+            resident = pbasex(image; basis, projection=:dense, settings...)
+            sparse = pbasex(image; basis, projection=:sparse, settings...)
+            @test resident.IE == dense.IE
+            @test resident.coefficients == dense.coefficients
+            @test sparse.coefficients ≈ dense.coefficients
+            @test isapprox(sparse.betas[2:end, :], dense.betas[2:end, :]; rtol=1e-9, atol=1e-10)
+            @test isnothing(resident.inverted_image)
+            @test keys(path_spectrum) == (:E, :IE)
+            for projection in (:dense, :sparse, :auto)
+                spectrum = pbasex(image; basis, projection, spectrum_only=true, settings...)
+                @test spectrum.E == dense.E
+                @test spectrum.IE ≈ dense.IE
+                zero_fit = pbasex(zero(image); basis, projection, settings...)
+                @test all(iszero, zero_fit.IE)
+                @test all(isnan, zero_fit.betas)
+                @test all(iszero, pbasex(zero(image); basis, projection, spectrum_only=true, settings...).IE)
+            end
+            @test pbasex(ones(size(image)); basis, spectrum_only=true).IE ≈
+                  pbasex(ones(size(image)); basis, spectrum_only=true, projection=:dense).IE
+            @test_throws ArgumentError pbasex(image; basis, make_images=true)
+            @test_throws ArgumentError pbasex(image; basis, geometry=:half_plane)
+            @test_throws ArgumentError pbasex(image; basis, x=0:7)
+            @test_throws ArgumentError pbasex(image; basis, projection=:sparse, nonnegative=:spectrum)
+        end
+    end
+
+    @testset "Resident basis detector dimensions" begin
+        image = zeros(5, 5)
+        image[5, 5] = 1.0
+        center = (3, 3)
+        for detector_rows in (8, 10)
+            basis = BASISData(; x=0:2, k=[1.0], l=[0], U=ones(detector_rows, 1),
+                              S=[1.0], V=ones(1, 1), make_images=false)
+            for projection in (:dense, :sparse, :auto)
+                @test_throws DimensionMismatch pbasex(image; basis, center, projection,
+                                                      spectrum_only=true)
+            end
+            @test_throws DimensionMismatch CentroidSpectrum(basis, size(image); center)
+            @test_throws DimensionMismatch PrecomputedCentroidSpectrum(basis, size(image); center)
+        end
+    end
+
+    @testset "Direct centroid spectra match binned frames" begin
+        mktempdir() do dir
+            basis = BASISData(joinpath(dir, "centroids.h5"); x=0:7, k=[1.5, 4.5, 6.5],
+                              l=[0, 2, 4], make_images=false)
+            shape = (17, 17)
+            center = (5, 11)
+            centroid(x, y) = (; x, y, weight=50.0)
+            hits = [centroid(5.5, 11.2), centroid(5.4, 11.9), centroid(5.3, 12.4),
+                    centroid(6.9, 11.8), centroid(4.2, 11.4), centroid(3.5, 11.5),
+                    centroid(4.3, 9.0), centroid(12.2, 14.7), centroid(17.2, 17.5)]
+            for turns in 0:3, mask in 1:15, reg in (0.0, 0.02)
+                quadrant_filter = [Int(isodd(mask >> bit)) for bit in 0:3]
+                alpha = 0.4
+                fit = CentroidSpectrum(basis, shape; center, rotation=90turns, quadrant_filter, alpha, reg)
+                response_fit = PrecomputedCentroidSpectrum(fit)
+                oriented = PBASEX.ImageProcessing.rotated_grid(shape, center, turns)
+                for detections in (hits, hits[1:3], hits[1:0])
+                    histogram = zeros(shape)
+                    for hit in detections
+                        histogram[floor(Int, hit.y), floor(Int, hit.x)] += 1
+                    end
+                    expected = pbasex(rotl90(histogram, turns); basis, center=oriented.center,
+                                      quadrant_filter, alpha, reg, spectrum_only=true)
+                    actual = fit(detections)
+                    precomputed = response_fit(detections)
+                    @test actual.E == expected.E
+                    @test actual.IE ≈ expected.IE
+                    @test precomputed.E == actual.E
+                    @test precomputed.IE ≈ actual.IE rtol=1e-10 atol=1e-12
+                end
+                @test_throws ArgumentError fit([centroid(NaN, 2.0)])
+                @test_throws ArgumentError response_fit([hits[1], centroid(NaN, 2.0)])
+                @test all(iszero, response_fit(hits[1:0]).IE)
+            end
+            response_fit = PrecomputedCentroidSpectrum(basis, shape; center)
+            @test response_fit(hits).IE ≈ CentroidSpectrum(basis, shape; center)(hits).IE
+            @testset "Per-detection accumulator" begin
+                accumulator = CentroidSpectrumAccumulator(response_fit)
+                another = CentroidSpectrumAccumulator(response_fit)
+                expected = response_fit(hits)
+                @test all(iszero, PBASEX.spectrum(accumulator).IE)
+                for hit in hits
+                    @test isnothing(accumulator(hit))
+                end
+                snapshot = PBASEX.spectrum(accumulator)
+                @test isequal(snapshot, expected)
+                @test all(iszero, PBASEX.spectrum(another).IE)
+
+                @test_throws ArgumentError accumulator(centroid(NaN, 2.0))
+                @test PBASEX.reset!(accumulator) === accumulator
+                @test all(iszero, PBASEX.spectrum(accumulator).IE)
+                @test isequal(snapshot, expected)
+                foreach(accumulator, hits[1:3])
+                @test isequal(PBASEX.spectrum(accumulator), response_fit(hits[1:3]))
+            end
+            @test_throws ArgumentError CentroidSpectrum(basis, shape; center, rotation=45)
+            @test_throws ArgumentError CentroidSpectrum(basis, shape; center, quadrant_filter=zeros(Int, 4))
+        end
+    end
+
     @testset "package inversion and basis file round trip" begin
         mktempdir() do dir
             x = collect(0:7)
@@ -162,6 +282,9 @@ using Test
             result = pbasex(image; basis)
             @test result isa PBASEXResult{Float64}
             @test result.coefficients ≈ coefficients
+            loaded = pbasex(image; basis=data)
+            @test loaded.IE == result.IE
+            @test loaded.inverted_image == result.inverted_image
             half = pbasex(image; basis=joinpath(dir, "half.h5"), x, k, l, geometry=:half_plane)
             @test half.coefficients ≈ result.coefficients
             @test half.IE ≈ result.IE
