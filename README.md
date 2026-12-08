@@ -79,6 +79,25 @@ julia --project=. --threads=auto examples/generate_basis.jl
 julia --project=. --threads=auto examples/invert_detector_image.jl
 ```
 
+## Live spectra from raw detector frames
+
+Use HGCM.jl to centroid each raw frame and pass each detection directly to
+PBASEX. The callback accumulates the linear energy spectrum for that shot
+without building a detection list or a 2D histogram. [HGCM.jl repository](https://github.com/jakiesumrain/HGCM.jl)
+
+From the `PBASEX-Julia` directory, clone HGCM.jl if you still need the
+sibling checkout, then instantiate PBASEX.
+
+```sh
+git clone https://github.com/jakiesumrain/HGCM.jl.git ../HGCM.jl
+julia --project=. -e 'using Pkg; Pkg.instantiate()'
+```
+
+Prepare or reuse an unweighted quadrant basis, then set the detector center,
+rotation, and HGCM centroiding parameters for your run. The usage guide
+includes a runnable Julia script that reads one shot from a raw HDF5 file
+and writes its spectrum to CSV. [Live spectrum setup and example](docs/usage.md#live-spectra-from-single-shot-images)
+
 ## Documentation
 
 - [Run an inversion](docs/usage.md) covers image coordinates, quadrant selection,
