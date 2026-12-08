@@ -203,6 +203,7 @@ using Test
                                                       spectrum_only=true)
             end
             @test_throws DimensionMismatch CentroidSpectrum(basis, size(image); center)
+            @test_throws DimensionMismatch PrecomputedCentroidSpectrum(basis, size(image); center)
         end
     end
 
@@ -216,9 +217,11 @@ using Test
             hits = [centroid(5.5, 11.2), centroid(5.4, 11.9), centroid(5.3, 12.4),
                     centroid(6.9, 11.8), centroid(4.2, 11.4), centroid(3.5, 11.5),
                     centroid(4.3, 9.0), centroid(12.2, 14.7), centroid(17.2, 17.5)]
-            for turns in 0:3, quadrant_filter in ([1,1,1,1], [1,0,1,1], [0,0,1,0])
-                alpha, reg = 0.4, 0.02
+            for turns in 0:3, mask in 1:15, reg in (0.0, 0.02)
+                quadrant_filter = [Int(isodd(mask >> bit)) for bit in 0:3]
+                alpha = 0.4
                 fit = CentroidSpectrum(basis, shape; center, rotation=90turns, quadrant_filter, alpha, reg)
+                response_fit = PrecomputedCentroidSpectrum(fit)
                 oriented = PBASEX.ImageProcessing.rotated_grid(shape, center, turns)
                 for detections in (hits, hits[1:3], hits[1:0])
                     histogram = zeros(shape)
@@ -228,11 +231,18 @@ using Test
                     expected = pbasex(rotl90(histogram, turns); basis, center=oriented.center,
                                       quadrant_filter, alpha, reg, spectrum_only=true)
                     actual = fit(detections)
+                    precomputed = response_fit(detections)
                     @test actual.E == expected.E
                     @test actual.IE ≈ expected.IE
+                    @test precomputed.E == actual.E
+                    @test precomputed.IE ≈ actual.IE rtol=1e-10 atol=1e-12
                 end
                 @test_throws ArgumentError fit([centroid(NaN, 2.0)])
+                @test_throws ArgumentError response_fit([hits[1], centroid(NaN, 2.0)])
+                @test all(iszero, response_fit(hits[1:0]).IE)
             end
+            response_fit = PrecomputedCentroidSpectrum(basis, shape; center)
+            @test response_fit(hits).IE ≈ CentroidSpectrum(basis, shape; center)(hits).IE
             @test_throws ArgumentError CentroidSpectrum(basis, shape; center, rotation=45)
             @test_throws ArgumentError CentroidSpectrum(basis, shape; center, quadrant_filter=zeros(Int, 4))
         end

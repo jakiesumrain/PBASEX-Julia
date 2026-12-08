@@ -6,7 +6,7 @@ using ..Inversion: inverse_filter, project_occupied_pixels, sparse_projection_li
 using ..ImageProcessing: rotation_turns, rotated_grid
 using ..ShotUncertainties: fold_lookup
 
-export CentroidSpectrum
+export CentroidSpectrum, PrecomputedCentroidSpectrum
 
 """
     CentroidSpectrum(basis, shape; center, rotation=0, quadrant_filter=[1,1,1,1], alpha=1.0, reg=0.0)
@@ -67,17 +67,21 @@ function CentroidSpectrum(basis::BASISData{Float64}, shape::Tuple{Int,Int};
                             singular_filter, alpha .* radii.^2, radii ./ (2 * alpha))
 end
 
+@inline function centroid_pixel(hit, rows, columns)
+    x, y = hit.x, hit.y
+    1 <= x < columns + 1 && 1 <= y < rows + 1 ||
+        throw(ArgumentError("Centroid is outside the original histogram"))
+    return CartesianIndex(floor(Int, y), floor(Int, x))
+end
+
 function (fit::CentroidSpectrum)(detections)
     counts = Dict{Int,Int}()
     rows, columns = size(fit.folded_rows)
     for hit in detections
-        x, y = hit.x, hit.y
-        1 <= x < columns + 1 && 1 <= y < rows + 1 ||
-            throw(ArgumentError("Centroid is outside the original histogram"))
-        col, row = floor(Int, x), floor(Int, y)
-        index = fit.folded_rows[row, col]
+        pixel = centroid_pixel(hit, rows, columns)
+        index = fit.folded_rows[pixel]
         iszero(index) && continue
-        counts[index] = get(counts, index, 0) + fit.multiplicity[row, col]
+        counts[index] = get(counts, index, 0) + fit.multiplicity[pixel]
     end
 
     basis = fit.basis
@@ -97,6 +101,66 @@ function (fit::CentroidSpectrum)(detections)
     coordinates = fit.filter .* projected
     coefficients = view(basis.V, 1:length(basis.k), :) * coordinates
     return (; E=copy(fit.energy), IE=fit.jacobian .* (basis.frk' * coefficients))
+end
+
+"""
+    PrecomputedCentroidSpectrum(basis, shape; center, rotation=0, quadrant_filter=[1,1,1,1], alpha=1.0, reg=0.0)
+    PrecomputedCentroidSpectrum(fit::CentroidSpectrum)
+
+Prepare a linear spectrum fit that computes the isotropic coefficient response
+of every folded detector pixel once. Each frame sums those responses directly
+from its individual centroid detections.
+
+# Arguments
+- `basis`, `shape` and keyword options follow `CentroidSpectrum`.
+- `fit` reuses the geometry and regularization of an existing sparse fit.
+
+The response table uses eight bytes per radial center per folded detector
+pixel. Prepare a new fit after changing the basis or any fit setting.
+
+# Returns
+A callable fit that returns `(; E, IE)` for one frame. Its spectrum agrees
+with `CentroidSpectrum` to floating-point precision.
+"""
+struct PrecomputedCentroidSpectrum
+    folded_rows::Matrix{Int}
+    multiplicity::Matrix{UInt8}
+    quadrant_count::Int
+    response::Matrix{Float64}
+    radial_values::Matrix{Float64}
+    energy::Vector{Float64}
+    jacobian::Vector{Float64}
+end
+
+function PrecomputedCentroidSpectrum(basis::BASISData{Float64}, shape::Tuple{Int,Int}; options...)
+    return PrecomputedCentroidSpectrum(CentroidSpectrum(basis, shape; options...))
+end
+
+function PrecomputedCentroidSpectrum(fit::CentroidSpectrum)
+    basis = fit.basis
+    radial_count = length(basis.k)
+    # Apply the singular-value filter to the isotropic rows of V before
+    # projecting them back to pixels. Each response column is contiguous.
+    filtered_isotropic = view(basis.V, 1:radial_count, :) .* transpose(fit.filter)
+    response = filtered_isotropic * basis.U'
+    return PrecomputedCentroidSpectrum(fit.folded_rows, fit.multiplicity, fit.quadrant_count,
+                                     response, basis.frk, fit.energy, fit.jacobian)
+end
+
+function (fit::PrecomputedCentroidSpectrum)(detections)
+    coefficients = zeros(size(fit.response, 1))
+    rows, columns = size(fit.folded_rows)
+    for hit in detections
+        pixel = centroid_pixel(hit, rows, columns)
+        index = fit.folded_rows[pixel]
+        iszero(index) && continue
+        weight = fit.multiplicity[pixel] / fit.quadrant_count
+        column = view(fit.response, :, index)
+        @inbounds @simd for k in eachindex(coefficients, column)
+            coefficients[k] += weight * column[k]
+        end
+    end
+    return (; E=copy(fit.energy), IE=fit.jacobian .* (fit.radial_values' * coefficients))
 end
 
 end

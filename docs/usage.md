@@ -354,3 +354,27 @@ in the original detector grid. HGCM's brightness weight does not enter
 the count spectrum. The fit applies the same rotation, quadrant folding,
 and averaging as the histogram workflow. It builds no full detector image
 and reuses the mapping for each frame.
+
+### Precompute the response for a fixed setup
+
+For repeated acquisitions with the same fit settings, prepare a
+`PrecomputedCentroidSpectrum` and pass it the detection list for each frame.
+
+```julia
+fit = PrecomputedCentroidSpectrum(basis, (1024, 1024);
+    center=(477, 474), rotation=90, reg=10.0)
+
+E, IE = fit(detections)
+```
+
+Use `PrecomputedCentroidSpectrum(sparse_fit)` to reuse the settings of an
+existing `CentroidSpectrum`. The constructor precomputes each folded pixel's
+response in the isotropic radial coefficients. Each detection adds one
+weighted response column. The fit then evaluates the coefficients on the
+native energy grid. Results agree with the sparse fit to floating-point
+precision.
+
+Build the response before acquisition. The table uses eight bytes per radial
+center per folded pixel, or 512 MiB for 256 centers on a 512 × 512 folded
+grid. The prepared fit holds the response table, detector lookup and radial
+data. Prepare it again after changing the basis or fit settings.
