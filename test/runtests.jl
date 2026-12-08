@@ -262,6 +262,26 @@ using Test
                 foreach(accumulator, hits[1:3])
                 @test isequal(PBASEX.spectrum(accumulator), response_fit(hits[1:3]))
             end
+            @testset "Private spectrum accumulators" begin
+                tallies = [CentroidSpectrumAccumulator(response_fit) for _ in 1:3]
+                foreach(tallies[1], hits[1:2])
+                foreach(tallies[3], hits[3:end])
+                expected = response_fit(hits)
+                snapshots = PBASEX.spectrum.(tallies)
+                actual = PBASEX.spectrum(tallies)
+                @test actual.E == expected.E
+                @test actual.IE ≈ expected.IE rtol=1e-12 atol=1e-12
+                @test isequal(PBASEX.spectrum(tallies), actual)
+                @test isequal(PBASEX.spectrum.(tallies), snapshots)
+                @test isequal(PBASEX.spectrum(tallies[1:1]), snapshots[1])
+                @test_throws ArgumentError PBASEX.spectrum(CentroidSpectrumAccumulator[])
+                other_fit = PrecomputedCentroidSpectrum(basis, shape; center, rotation=90)
+                @test_throws ArgumentError PBASEX.spectrum([tallies[1],
+                                                           CentroidSpectrumAccumulator(other_fit)])
+                foreach(PBASEX.reset!, tallies)
+                @test all(iszero, PBASEX.spectrum(tallies).IE)
+                @test isequal(PBASEX.spectrum.(tallies), fill(response_fit(hits[1:0]), 3))
+            end
             @test_throws ArgumentError CentroidSpectrum(basis, shape; center, rotation=45)
             @test_throws ArgumentError CentroidSpectrum(basis, shape; center, quadrant_filter=zeros(Int, 4))
         end

@@ -203,8 +203,37 @@ Return `(; E, IE)` for the detections accumulated so far. The returned arrays
 belong to this result and can be kept across resets.
 """
 function spectrum(accumulator::CentroidSpectrumAccumulator)
-    fit = accumulator.fit
-    return (; E=copy(fit.energy), IE=fit.jacobian .* (fit.radial_values' * accumulator.coefficients))
+    return evaluate_spectrum(accumulator.fit, accumulator.coefficients)
+end
+
+"""
+    spectrum(accumulators::AbstractVector{CentroidSpectrumAccumulator})
+
+Combine the private accumulators of one frame after their workers finish.
+
+# Arguments
+- `accumulators` is a nonempty vector. All accumulators share the same prepared fit.
+  This call leaves their coefficients intact.
+
+# Returns
+The combined `(; E, IE)`. The spectrum can differ from the serial sum by roundoff.
+"""
+function spectrum(accumulators::AbstractVector{CentroidSpectrumAccumulator})
+    isempty(accumulators) && throw(ArgumentError("provide at least one spectrum accumulator"))
+    first_accumulator = first(accumulators)
+    length(accumulators) == 1 && return spectrum(first_accumulator)
+
+    fit = first_accumulator.fit
+    coefficients = copy(first_accumulator.coefficients)
+    for accumulator in Iterators.drop(accumulators, 1)
+        accumulator.fit === fit || throw(ArgumentError("accumulators must share the same prepared fit"))
+        coefficients .+= accumulator.coefficients
+    end
+    return evaluate_spectrum(fit, coefficients)
+end
+
+function evaluate_spectrum(fit, coefficients)
+    return (; E=copy(fit.energy), IE=fit.jacobian .* (fit.radial_values' * coefficients))
 end
 
 function (fit::PrecomputedCentroidSpectrum)(detections)

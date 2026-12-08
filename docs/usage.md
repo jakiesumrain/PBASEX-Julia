@@ -426,6 +426,38 @@ or 512 MiB for 256 centers on a 512 × 512 grid. Rebuild it if you change
 the basis, frame shape, center, rotation, quadrant selection, calibration,
 or regularization.
 
+### Fit flash profiles with private tallies
+
+Use an HGCM checkout with `ParallelWorkspace` and `foreach_detection_parallel!`.
+Start Julia with multiple compute threads. Reuse the prepared `fit` from the
+example above and prepare a measured `profile` with the
+[HGCM flash calibration guide](https://github.com/jakiesumrain/HGCM.jl/blob/main/docs/flash-fit-calibration.md).
+
+```julia
+using HGCM: FlashFit, ParallelWorkspace, foreach_detection_parallel!
+
+flash_fit = FlashFit(profile; min_amplitude)
+settings = Settings(; threshold, min_area, overlap_area, flash_fit)
+workers = Threads.nthreads()
+workspace = ParallelWorkspace(; workers)
+tallies = [CentroidSpectrumAccumulator(fit) for _ in 1:workers]
+
+function profile_spectrum_from_frame!(tallies, workspace, frame, settings)
+    foreach(PBASEX.reset!, tallies)
+    background = clipped_background!(workspace, frame)
+    foreach_detection_parallel!(tallies, workspace, frame, settings; background)
+    return PBASEX.spectrum(tallies)
+end
+
+spectrum = profile_spectrum_from_frame!(tallies, workspace, frame, settings)
+```
+
+Set `min_amplitude`, `threshold`, `min_area`, and `overlap_area` from your
+detector calibration. Use a different workspace and set of tallies for each
+concurrent frame. All tallies share the prepared fit. The function waits for
+every worker before evaluating the combined spectrum. The sum can differ
+from the inline callback by floating-point roundoff.
+
 ### Fit a prepared centroid histogram
 
 Load the factors once, then call `pbasex` with the same basis for each
