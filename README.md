@@ -96,7 +96,9 @@ julia --project=. -e 'using Pkg; Pkg.instantiate()'
 Prepare or reuse an unweighted quadrant basis, then set the detector center,
 rotation, and HGCM centroiding parameters for your run. The usage guide
 includes a runnable Julia script that reads one shot from a raw HDF5 file
-and writes its spectrum to CSV. [Live spectrum setup and example](docs/usage.md#live-spectra-from-single-shot-images)
+and writes its spectrum to CSV. For calibrated flash fitting, use
+[private spectrum tallies](docs/usage.md#fit-flash-profiles-with-private-tallies)
+to finalize independent flash groups in parallel. [Live spectrum setup and example](docs/usage.md#live-spectra-from-single-shot-images)
 
 ## Documentation
 

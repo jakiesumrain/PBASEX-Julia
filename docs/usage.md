@@ -314,8 +314,13 @@ without building a centroid histogram for each shot. [HGCM.jl repository](https:
 
 ### Set up the packages and basis
 
-Use Julia 1.10 or later in the Julia 1 series. Use current `main` for both
-repositories. Run the clone commands for any checkout you still need.
+Use Julia 1.10 or later in the Julia 1 series. The serial example requires
+HGCM with the `overlap_method` option and PBASEX with
+`CentroidSpectrumAccumulator`. Use checkouts that include these changes.
+[HGCM PR #6](https://github.com/jakiesumrain/HGCM.jl/pull/6) ·
+[PBASEX PR #20](https://github.com/jakiesumrain/PBASEX-Julia/pull/20)
+
+Run the clone commands for any checkout you still need.
 The example expects the repositories in sibling directories.
 
 ```sh
@@ -357,8 +362,9 @@ rotation. Set `rotation` to a counterclockwise multiple of 90° that aligns
 the physical symmetry axis vertically. The example maps `(477, 474)` to
 `(474, 548)` on a 1024 × 1024 detector. PBASEX applies the rotation to a
 lookup table during setup, while HGCM reads the original frame. The
-centroiding settings shown are for one detector run. Choose the threshold,
-area limits, and merge radius for your data. [HGCM parameter selection](https://github.com/jakiesumrain/HGCM.jl/blob/main/docs/parameter-selection.md)
+centroiding settings shown are for one detector run. The example selects
+gradient splitting explicitly. Choose the threshold, area limits, and merge
+radius for your data. [HGCM parameter selection](https://github.com/jakiesumrain/HGCM.jl/blob/main/docs/parameter-selection.md)
 
 ```julia
 pushfirst!(LOAD_PATH, abspath("..", "HGCM.jl"))
@@ -381,7 +387,8 @@ fit = let basis = BASISData(basis_path; make_images=false)
         center=(477, 474), rotation=90, alpha=1.0, reg=10.0)
 end
 workspace = Workspace(labeling=:tiled)
-settings = Settings(threshold=28, min_area=2, overlap_area=200, merge_radius=1.5)
+settings = Settings(threshold=28, min_area=2, overlap_area=200,
+                    overlap_method=:gradient, merge_radius=1.5)
 accumulator = CentroidSpectrumAccumulator(fit)
 
 function spectrum_from_frame!(accumulator, workspace, frame, settings)
@@ -425,6 +432,42 @@ The response table uses eight bytes per radial center per folded pixel,
 or 512 MiB for 256 centers on a 512 × 512 grid. Rebuild it if you change
 the basis, frame shape, center, rotation, quadrant selection, calibration,
 or regularization.
+
+### Fit flash profiles with private tallies
+
+Use an HGCM checkout with `ParallelWorkspace` and `foreach_detection_parallel!`
+and a PBASEX checkout with `spectrum(tallies)`.
+[HGCM PR #7](https://github.com/jakiesumrain/HGCM.jl/pull/7) ·
+[PBASEX PR #22](https://github.com/jakiesumrain/PBASEX-Julia/pull/22)
+
+Start Julia with multiple compute threads. Reuse the prepared `fit` from the
+example above and prepare a measured `profile` with the
+[HGCM flash calibration guide](https://github.com/jakiesumrain/HGCM.jl/blob/main/docs/flash-fit-calibration.md).
+
+```julia
+using HGCM: FlashFit, ParallelWorkspace, foreach_detection_parallel!
+
+flash_fit = FlashFit(profile; min_amplitude)
+settings = Settings(; threshold, min_area, overlap_area, overlap_method=:profile, flash_fit)
+workers = Threads.nthreads()
+workspace = ParallelWorkspace(; workers)
+tallies = [CentroidSpectrumAccumulator(fit) for _ in 1:workers]
+
+function profile_spectrum_from_frame!(tallies, workspace, frame, settings)
+    foreach(PBASEX.reset!, tallies)
+    background = clipped_background!(workspace, frame)
+    foreach_detection_parallel!(tallies, workspace, frame, settings; background)
+    return PBASEX.spectrum(tallies)
+end
+
+spectrum = profile_spectrum_from_frame!(tallies, workspace, frame, settings)
+```
+
+Set `min_amplitude`, `threshold`, `min_area`, and `overlap_area` from your
+detector calibration. Use a different workspace and set of tallies for each
+concurrent frame. All tallies share the prepared fit. The function waits for
+every worker before evaluating the combined spectrum. The sum can differ
+from the inline callback by floating-point roundoff.
 
 ### Fit a prepared centroid histogram
 
