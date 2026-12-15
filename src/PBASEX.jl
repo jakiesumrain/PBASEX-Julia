@@ -43,4 +43,6 @@ Print a welcome message for PBASEX.
 """
 greet() = println("Welcome to PBASEX.jl - A Julia implementation of the PBASEX algorithm")
 
+include("precompile.jl")
+
 end # module PBASEX

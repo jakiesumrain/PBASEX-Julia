@@ -16,7 +16,7 @@ the sampled energy spectrum or the reconstructed density on a polar grid.
 
 ## Quick start
 
-Clone the repository, then activate it with Julia 1.10 or later in the Julia 1
+Clone the repository, then activate it with Julia 1.12 or later in the Julia 1
 series.
 
 ```sh
@@ -25,6 +25,11 @@ cd PBASEX-Julia
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
 julia --project=. --threads=auto
 ```
+
+During package precompilation, PBASEX uses [PrecompileTools](https://julialang.github.io/PrecompileTools.jl/stable/)
+to run a small synthetic example of basis loading, image inversion, and live
+spectrum accumulation. This adds setup time after installation or updates
+and reduces compilation on first use. It requires no experimental data.
 
 At the Julia prompt, extract the spectrum from the bundled image and write
 two columns to a text file.

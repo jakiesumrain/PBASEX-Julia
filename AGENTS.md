@@ -9,7 +9,7 @@ algorithm for inverting 2D photoelectron/photoion images from velocity map
 imaging experiments. It is a port of CPBASEX (MATLAB/Python), after Garcia,
 Nahon & Powis, *Rev. Sci. Instrum.* 75, 4989 (2004).
 
-The package requires Julia 1.10 or later in the Julia 1 series. Its module is
+The package requires Julia 1.12 or later in the Julia 1 series. Its module is
 defined in `src/PBASEX.jl`. With the project activated, load the public API with
 
 ```julia
