@@ -314,7 +314,7 @@ without building a centroid histogram for each shot. [HGCM.jl repository](https:
 
 ### Set up the packages and basis
 
-Use Julia 1.10 or later in the Julia 1 series. The serial example requires
+Use Julia 1.12 or later in the Julia 1 series. The serial example requires
 HGCM with the `overlap_method` option and PBASEX with
 `CentroidSpectrumAccumulator`. Use checkouts that include these changes.
 [HGCM PR #6](https://github.com/jakiesumrain/HGCM.jl/pull/6) ·
@@ -350,6 +350,10 @@ BASISData(basis_path; x=0:511, k=0.5:2:510.5, l=0:2:4,
 ```
 
 ### Pass each HGCM detection to the fit as it is finalized
+
+Package precompilation covers the PBASEX accumulation and reduction steps.
+Before timing a run, load your basis, build the response table, and process
+one representative frame to compile the HGCM-specific callback.
 
 Save the example as `live_spectrum.jl`. It reads one `UInt16` frame from
 `raw/data`, a three-dimensional HDF5 dataset with axes `(x, y, shot)` in
