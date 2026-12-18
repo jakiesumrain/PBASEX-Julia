@@ -42,6 +42,15 @@ end
             end
             target_fit = pbasex(mean_image; options...)
             components = peak_components(target_fit)
+            bins = [PolarBin(0, 60), PolarBin(60, 180)]
+            binned = pbasex_counts(round.(mean_image); options..., windows=[window],
+                                    angles=[0, bins...])
+            result = only(binned.windows)
+            @test result.angular.angles[2:end] == bins
+            @test 4π * (result.angular.dN_dΩ[2] + 3 * result.angular.dN_dΩ[3]) / 4 ≈ result.yield
+            @test all(isfinite, result.angular.se)
+            @test_throws ArgumentError PolarBin(90, 90)
+            @test_throws ArgumentError PolarBin(-1, 30)
             angles = [0, 60, 90, 180]
             angular_projection = [leg(order, cosd(angle)) / (4π) for angle in angles, order in orders]
             angular_target = angular_projection * components

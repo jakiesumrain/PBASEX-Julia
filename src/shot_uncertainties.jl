@@ -472,6 +472,8 @@ event checkpoint with a whole-shot bootstrap.
   Supply `geometry` to require a matching basis.
 - `windows` gives energy intervals with E = alpha × squared detector radius.
 - `angles` gives polar angles in degrees from 0 to 180 after rotation.
+  Include `PolarBin(low, high)` for solid-angle means of the fitted slice.
+  Each draw uses the same bins. The result retains the bin edges.
   Set `normalize_angular=true` to also estimate the unit-integral angular density.
 - `center` optionally overrides the stored center in unrotated one-based bins.
 - `rotation` rotates the histogram and center counterclockwise before folding,

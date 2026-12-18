@@ -89,6 +89,8 @@ Fit raw detector counts and propagate independent Poisson counting noise.
   pairs give uniform bins. One inversion serves all requested windows.
 - Set `native_errors=false` to compute uncertainty only for the requested
   windows. The returned `spectrum_se` and `beta_se` fields are then `nothing`.
+- In `angles`, use `PolarBin(low, high)` for solid-angle means of the fitted
+  slice. The result retains the bin edges alongside any point angles.
 - With energy windows, pass `angles` in degrees from 0 to 180, measured from
   the positive symmetry axis after rotation. Set `normalize_angular=true`
   to also estimate the unit-integral angular density.

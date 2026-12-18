@@ -26,6 +26,8 @@ using .BasisFunctions: build_forward_basis
 using .InverseBasisFunctions: build_central_slice_basis
 using .PBASEXTypes: PBASEXResult, BASISData
 using .Inversion: pbasex, pbasex_counts
+using .AngularDistributions: PolarBin
+export PolarBin
 
 export pbasex, pbasex_counts, PBASEXResult, BASISData
 using .ShotUncertainties: pbasex_shots, pbasex_shot_yields

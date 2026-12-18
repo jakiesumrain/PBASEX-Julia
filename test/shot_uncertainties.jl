@@ -11,6 +11,13 @@ using Statistics: std, mean, quantile
     @test summary.angular.dN_dΩ ≈ [1.5, 1.0, 0.5] ./ (4π)
     forward_draws = [1.0, 0.0, 2.0, 1.0] ./ (4π)
     @test summary.angular.se[1] ≈ std(forward_draws)
+    # Mean cos(theta) over 0–60° is 0.75. Use the same draws for both components.
+    bgrid = PBASEX.AngularDistributions.angular_grid([PolarBin(0,60)], [0,1], Float64)
+    @test bgrid.projection[:,1] ≈ [1.0, 0.75] ./ (4π)
+    bsummary = PBASEX.ShotUncertainties.window_summary((1, 2), [1.0, 0.5], samples, 0.95, false; grid=bgrid)
+    draws = (samples[1,:] .+ 0.75 .* samples[2,:]) ./ (4π)
+    @test only(bsummary.angular.se) ≈ std(draws)
+    @test collect(only(bsummary.angular.ci)) ≈ quantile(draws, [0.025, 0.975])
     @test collect(summary.angular.ci[1]) ≈ quantile(forward_draws, [0.025, 0.975])
     @test all(isnan, summary.angular.normalized.density)
     @test all(isnan, summary.angular.normalized.se)
